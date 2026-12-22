@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -37,6 +38,7 @@ const pages: Record<string, string> = {
 	"/password": `<form method="post" action="/good"><input name="passwd" value="hunter2"></form><script>document.forms[0].submit()</script>`,
 };
 const server = createServer((request, reply) => {
+	if (request.url === "/held") return;
 	reply.setHeader("content-type", "text/html");
 	reply.end(pages[request.url ?? ""] ?? "");
 });
@@ -129,6 +131,25 @@ test("is cancelled when the window closes", async () => {
 		await cdp.send("Target.closeTarget", { targetId });
 		await assert.rejects(waiting, Cancelled);
 		assert.ok(Date.now() - start < 2000);
+	} finally {
+		await close();
+	}
+});
+
+test("is cancelled when the window closes before the page loads", async () => {
+	const { cdp, close } = launch(userDataDir, true);
+	try {
+		const arrived = once(server, "request");
+		const url = `${origin}/held`;
+		const waiting = waitForSaml(cdp, { url, requestId, timeoutMs: 20_000 });
+		waiting.catch(() => {});
+		await arrived;
+		const { targetInfos } = await cdp.send<{
+			targetInfos: { targetId: string; type: string }[];
+		}>("Target.getTargets");
+		const page = targetInfos.find((info) => info.type === "page");
+		await cdp.send("Target.closeTarget", { targetId: page?.targetId });
+		await assert.rejects(waiting, Cancelled);
 	} finally {
 		await close();
 	}

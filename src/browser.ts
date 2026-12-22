@@ -171,7 +171,8 @@ export async function waitForSaml(cdp: Cdp, wait: SamlWait): Promise<string> {
 			{ url: wait.url },
 			sessionId,
 		);
-		if (errorText) {
+		// An aborted load means the window closed; targetDestroyed reports that.
+		if (errorText && errorText !== "net::ERR_ABORTED") {
 			throw new UserError(
 				"Cannot reach login.microsoftonline.com. Check your network or VPN.",
 			);
