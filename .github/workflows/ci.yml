@@ -10,16 +10,13 @@ permissions:
 
 jobs:
   test:
-    runs-on: ${{ matrix.os }}
+    # Free arm64 runners are often unavailable. Run the tests on Apple Silicon before a release.
+    runs-on: macos-15-intel
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Free arm64 runners are often unavailable, so only one job needs one.
-          - { node: 22, os: macos-15-intel }
-          - { node: 24, os: macos-15-intel }
-          - { node: 26, os: macos-latest }
+        node: [22, 24, 26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
