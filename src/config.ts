@@ -19,12 +19,22 @@ export function configPath(env: NodeJS.ProcessEnv): string {
 	return env.AWS_CONFIG_FILE || join(homedir(), ".aws", "config");
 }
 
-export function checkProfileName(name: string): void {
-	if (!/^[A-Za-z0-9_][A-Za-z0-9_.@-]*$/.test(name)) {
+export function isSafeProfileName(name: string): boolean {
+	return /^[A-Za-z0-9_][A-Za-z0-9_.@-]*$/.test(name);
+}
+
+function checkProfileName(name: string): void {
+	if (!isSafeProfileName(name)) {
 		throw new UserError(
 			`Invalid profile name ${JSON.stringify(name)}. Use letters, digits and _ . @ - only.`,
 		);
 	}
+}
+
+export function credentialsPath(env: NodeJS.ProcessEnv): string {
+	return (
+		env.AWS_SHARED_CREDENTIALS_FILE || join(homedir(), ".aws", "credentials")
+	);
 }
 
 function readText(file: string): string {
@@ -38,6 +48,24 @@ function readText(file: string): string {
 	}
 }
 
+export type ConfigLine =
+	{ header: string } | { header?: undefined; key: string; value: string };
+
+/** Returns nothing for blank lines, comments and indented lines. */
+export function parseLine(line: string): ConfigLine | undefined {
+	if (/^(\s|[#;]|$)/.test(line)) return undefined;
+	if (line.startsWith("[")) {
+		const header = /^\[\s*(.*?)\s*\]/.exec(line)?.[1] ?? "";
+		return { header: header.replace(/\s+/, " ") };
+	}
+	const equals = line.indexOf("=");
+	if (equals < 0) return undefined;
+	return {
+		key: line.slice(0, equals).trim(),
+		value: line.slice(equals + 1).trim(),
+	};
+}
+
 function readSection(
 	text: string,
 	header: string,
@@ -45,18 +73,15 @@ function readSection(
 	let section: Map<string, string> | undefined;
 	let inside = false;
 	for (const line of text.split(/\r?\n/)) {
-		if (/^(\s|[#;]|$)/.test(line)) continue;
-		if (line.startsWith("[")) {
-			inside =
-				/^\[\s*(.*?)\s*\]/.exec(line)?.[1]?.replace(/\s+/, " ") === header;
+		const parsed = parseLine(line);
+		if (!parsed) continue;
+		if (parsed.header !== undefined) {
+			inside = parsed.header === header;
 			if (inside) section ??= new Map();
 			continue;
 		}
-		const equals = line.indexOf("=");
-		if (!inside || equals < 0) continue;
-		const key = line.slice(0, equals).trim();
-		if (key === "azure_default_password") continue;
-		const value = line.slice(equals + 1).trim();
+		const { key, value } = parsed;
+		if (!inside || key === "azure_default_password") continue;
 		section?.set(
 			key,
 			key.startsWith("azure_") ? value.replace(/\\([#;\\])/g, "$1") : value,

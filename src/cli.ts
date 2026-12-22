@@ -1,12 +1,18 @@
 #!/usr/bin/env -S node --disable-warning=ExperimentalWarning
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { captureSaml } from "./browser.ts";
-import { type Profile, readProfile, UserError } from "./config.ts";
+import {
+	configPath,
+	credentialsPath,
+	type Profile,
+	readProfile,
+	UserError,
+} from "./config.ts";
 import {
 	credentials,
 	NO_FAILURE,
@@ -14,6 +20,7 @@ import {
 	type SignInContext,
 	signIn,
 } from "./credentials.ts";
+import { setup } from "./setup.ts";
 import { getSecret, setSecret } from "./store.ts";
 import { assumeRole } from "./sts.ts";
 
@@ -22,9 +29,11 @@ const USAGE = `Usage: entraws <command> [options]
 Commands:
   login         Sign in through your browser
   credentials   Print AWS keys for credential_process
+  setup         Switch aws-azure-login profiles to entraws
 
 Options:
   --profile   AWS profile name (default: AWS_PROFILE, then "default")
+  --dry-run   With setup: show the changes, write nothing
   --version   Print the version
   --help      Print this help
 `;
@@ -47,6 +56,7 @@ function parse() {
 		options: {
 			after: { type: "string" },
 			auto: { type: "boolean" },
+			"dry-run": { type: "boolean" },
 			help: { type: "boolean" },
 			profile: { type: "string" },
 			version: { type: "boolean" },
@@ -108,6 +118,19 @@ async function printCredentials(profile: Profile): Promise<number> {
 	return 0;
 }
 
+function runSetup(dryRun: boolean): number {
+	const report = setup({
+		home: homedir(),
+		nodePath: realpathSync(process.execPath),
+		cliPath: realpathSync(fileURLToPath(import.meta.url)),
+		configFile: configPath(process.env),
+		credentialsFile: credentialsPath(process.env),
+		dryRun,
+	});
+	process.stdout.write(`${report.join("\n")}\n`);
+	return 0;
+}
+
 async function main(): Promise<number> {
 	let args: ReturnType<typeof parse>;
 	try {
@@ -135,6 +158,7 @@ async function main(): Promise<number> {
 			? renew(profile(), signInContext(), values.after ?? NO_FAILURE)
 			: login(profile());
 	}
+	if (command === "setup") return runSetup(values["dry-run"] ?? false);
 	if (command === "credentials") return printCredentials(profile());
 	return usageError(`Unknown command: ${command}`);
 }
