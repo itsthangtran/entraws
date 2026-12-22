@@ -41,7 +41,6 @@ export interface Browser {
 
 interface PausedRequest {
 	requestId: string;
-	networkId?: string;
 	request: { method: string; postData?: string };
 }
 
@@ -108,18 +107,9 @@ export async function waitForSaml(cdp: Cdp, wait: SamlWait): Promise<string> {
 	);
 	cdp.closed.then(cancel);
 
-	const readSaml = async (paused: PausedRequest) => {
-		if (paused.request.method !== "POST") return undefined;
-		const body =
-			paused.request.postData ??
-			(
-				await cdp.send<{ postData: string }>(
-					"Network.getRequestPostData",
-					{ requestId: paused.networkId },
-					sessionId,
-				)
-			).postData;
-		const saml = new URLSearchParams(body).get("SAMLResponse");
+	const readSaml = ({ request }: PausedRequest) => {
+		if (request.method !== "POST") return undefined;
+		const saml = new URLSearchParams(request.postData).get("SAMLResponse");
 		if (!saml) return undefined;
 		const xml = Buffer.from(saml, "base64").toString("utf8");
 		return xml.includes(`InResponseTo="id${wait.requestId}"`)
@@ -129,7 +119,7 @@ export async function waitForSaml(cdp: Cdp, wait: SamlWait): Promise<string> {
 
 	const handlePaused = async (paused: PausedRequest) => {
 		const { requestId } = paused;
-		const saml = await readSaml(paused).catch(() => undefined);
+		const saml = readSaml(paused);
 		if (saml === undefined) {
 			await cdp.send("Fetch.continueRequest", { requestId }, sessionId);
 			return;
@@ -164,7 +154,6 @@ export async function waitForSaml(cdp: Cdp, wait: SamlWait): Promise<string> {
 			{ targetId, flatten: true },
 		);
 		sessionId = attached.sessionId;
-		await cdp.send("Network.enable", {}, sessionId);
 		await cdp.send(
 			"Fetch.enable",
 			{ patterns: SAML_URLS.map((urlPattern) => ({ urlPattern })) },

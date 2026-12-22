@@ -34,6 +34,7 @@ const pages: Record<string, string> = {
 	"/large": `${form(large)}<script>document.forms[0].submit()</script>`,
 	"/hostile": `<iframe name="other"></iframe>${form(response("other"), "other")}${form(good)}<script>document.forms[0].submit();setTimeout(() => document.forms[1].submit(), 500)</script>`,
 	"/idle": "waiting",
+	"/password": `<form method="post" action="/good"><input name="passwd" value="hunter2"></form><script>document.forms[0].submit()</script>`,
 };
 const server = createServer((request, reply) => {
 	reply.setHeader("content-type", "text/html");
@@ -73,6 +74,20 @@ test("returns a large SAML response", async () => {
 
 test("ignores a response to another request", async () => {
 	assert.equal(await capture(`${origin}/hostile`), good);
+});
+
+test("never receives a password typed in the browser", async () => {
+	const { cdp, close } = launch(userDataDir, true);
+	const events: string[] = [];
+	cdp.on((event) => events.push(JSON.stringify(event)));
+	try {
+		const url = `${origin}/password`;
+		const saml = await waitForSaml(cdp, { url, requestId, timeoutMs: 20_000 });
+		assert.equal(saml, good);
+		assert.ok(!events.some((event) => event.includes("hunter2")));
+	} finally {
+		await close();
+	}
 });
 
 test("times out when nothing is submitted", async () => {
