@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -131,5 +131,19 @@ test("is cancelled when the window closes", async () => {
 		assert.ok(Date.now() - start < 2000);
 	} finally {
 		await close();
+	}
+});
+
+test("reports a browser that cannot start", async () => {
+	const path = join(userDataDir, "not-executable");
+	writeFileSync(path, "", { mode: 0o600 });
+	process.env.ENTRAWS_BROWSER = path;
+	try {
+		await assert.rejects(capture(`${origin}/idle`), (error) => {
+			assert.ok(error instanceof UserError && !(error instanceof Cancelled));
+			return /Cannot start the browser/.test(error.message);
+		});
+	} finally {
+		delete process.env.ENTRAWS_BROWSER;
 	}
 });

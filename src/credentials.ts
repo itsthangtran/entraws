@@ -18,6 +18,7 @@ const WINDOW_MS = 300_000;
 const HEADLESS_MS = 10_000;
 const DEADLINE_MS = 50_000;
 const POLL_MS = 500;
+const MIN_SECURITY_MS = 1000;
 const SECURITY_MS = 10_000;
 const COOLDOWN_MS = 10 * 60_000;
 const MIN_REMAINING_MS = 15 * 60_000;
@@ -215,7 +216,7 @@ export async function credentials(
 		readFreshKeys(
 			profile,
 			context.getSecret,
-			Math.min(SECURITY_MS, deadline - Date.now()),
+			Math.max(MIN_SECURITY_MS, Math.min(SECURITY_MS, deadline - Date.now())),
 		);
 
 	const stored = await read();
@@ -232,7 +233,7 @@ export async function credentials(
 	}
 
 	context.startWorker(before?.id ?? NO_FAILURE);
-	while (deadline - Date.now() > POLL_MS) {
+	while (deadline - Date.now() > POLL_MS + MIN_SECURITY_MS) {
 		await sleep(POLL_MS);
 		const keys = await read();
 		if (keys) return toProcessJson(keys);

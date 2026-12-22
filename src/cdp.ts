@@ -15,7 +15,8 @@ export interface Cdp {
 		sessionId?: string,
 	): Promise<T>;
 	on(listener: (event: CdpEvent) => void): void;
-	closed: Promise<void>;
+	/** Resolves with an error only when the browser could not start. */
+	closed: Promise<Error | undefined>;
 }
 
 interface Reply {
@@ -29,17 +30,18 @@ export function connect(child: ChildProcess): Cdp {
 	const output = child.stdio[4] as Readable;
 	const pending = new Map<number, PromiseWithResolvers<unknown>>();
 	const listeners: ((event: CdpEvent) => void)[] = [];
-	const { promise: closed, resolve: resolveClosed } =
-		Promise.withResolvers<void>();
+	const { promise: closed, resolve: resolveClosed } = Promise.withResolvers<
+		Error | undefined
+	>();
 	const decoder = new StringDecoder("utf8");
 	let buffer = "";
 	let lastId = 0;
 	let ended = false;
 
-	const end = () => {
+	const end = (startError?: Error) => {
 		if (ended) return;
 		ended = true;
-		resolveClosed();
+		resolveClosed(startError);
 		for (const call of pending.values()) {
 			call.reject(new Error("The browser closed"));
 		}
@@ -63,11 +65,11 @@ export function connect(child: ChildProcess): Cdp {
 		buffer = parts.pop() ?? "";
 		for (const part of parts) receive(part);
 	});
-	output.on("end", end);
-	output.on("error", end);
-	input.on("error", end);
-	child.on("error", end);
-	child.on("exit", end);
+	output.on("end", () => end());
+	output.on("error", () => end());
+	input.on("error", () => end());
+	child.on("error", (error) => end(error));
+	child.on("exit", () => end());
 
 	return {
 		closed,

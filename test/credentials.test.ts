@@ -134,9 +134,25 @@ test("reports a new failure and ignores the old one", async () => {
 
 test("asks the user to finish when time runs out", async () => {
 	await assert.rejects(
-		get(() => {}, 1200),
+		get(() => {}, 2200),
 		/Finish signing in/,
 	);
+});
+
+test("always gives the Keychain at least a second to answer", async () => {
+	const timeouts: (number | undefined)[] = [];
+	const run = credentials(profile, {
+		dir,
+		getSecret: async (_account, timeoutMs) => {
+			timeouts.push(timeoutMs);
+			return undefined;
+		},
+		startWorker: () => {},
+		deadlineMs: 2600,
+	});
+	await assert.rejects(run, /Finish signing in/);
+	assert.ok(timeouts.length > 1);
+	assert.ok(timeouts.every((timeout) => timeout && timeout >= 1000));
 });
 
 test("cools down after the user closes the window", async () => {
@@ -153,7 +169,7 @@ test("cools down after the user closes the window", async () => {
 		let started = false;
 		const run = get(() => {
 			started = true;
-		}, 600);
+		}, 1600);
 		await assert.rejects(run, /Finish signing in/);
 		assert.ok(started);
 	}

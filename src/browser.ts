@@ -105,7 +105,14 @@ export async function waitForSaml(cdp: Cdp, wait: SamlWait): Promise<string> {
 		() => result.reject(new Timeout("Sign-in timed out.")),
 		wait.timeoutMs,
 	);
-	cdp.closed.then(cancel);
+	cdp.closed.then((startError) => {
+		if (!startError) cancel();
+		else {
+			result.reject(
+				new UserError(`Cannot start the browser: ${startError.message}`),
+			);
+		}
+	});
 
 	const readSaml = ({ request }: PausedRequest) => {
 		if (request.method !== "POST") return undefined;
