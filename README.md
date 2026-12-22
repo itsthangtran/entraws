@@ -33,7 +33,7 @@ entraws setup --dry-run   # show the changes
 entraws setup             # make them
 ```
 
-`setup` adds a `credential_process` line to every profile that has both `azure_tenant_id` and `azure_app_id_uri`. It keeps a backup of the config file, and removes old temporary keys of those profiles from `~/.aws/credentials`, because they would win over entraws. Long-lived keys are never removed. You can run it again at any time; run it again after you change your Node.js version.
+`setup` adds a `credential_process` line to every profile that has both `azure_tenant_id` and `azure_app_id_uri`, except profiles that already use another `credential_process` or have unusual characters in their name. It keeps a backup of the config file, and removes old temporary keys of those profiles from `~/.aws/credentials`, because they would win over entraws. Long-lived keys are never removed. You can run it again at any time; run it again after you change your Node.js version.
 
 `azure_default_role_arn` is required when Entra ID offers you more than one role. If it is missing, entraws lists the roles you can choose from.
 
@@ -46,9 +46,9 @@ aws sts get-caller-identity --profile work
 ```
 
 - **First time:** a browser window opens. Sign in, and answer **Yes** to "Stay signed in?". Without that, a window opens each time the keys expire.
-- **After that:** entraws renews the keys in the background with the saved browser session. A window opens only when Microsoft wants you to sign in again.
-- **The 50-second rule:** AWS tools stop waiting after about a minute, so entraws stops after 50 seconds. The window stays open for 5 minutes. Finish signing in, then run your command again.
-- **If you close the window,** entraws does not open another one for 10 minutes. To sign in sooner, run `entraws login --profile work`.
+- **After that:** when an AWS command finds the keys missing or close to expiry, entraws renews them with the saved browser session, without a window. A window opens only when Microsoft wants you to sign in again.
+- **The 50-second rule:** some AWS tools stop waiting after a minute, so entraws stops after 50 seconds. The window stays open for 5 minutes. Finish signing in, then run your command again.
+- **If you close the window, or leave it for 5 minutes,** entraws does not open another one for 10 minutes. To sign in sooner, run `entraws login --profile work`.
 
 For a tool that reads only environment variables:
 
@@ -87,16 +87,16 @@ Install entraws and run `entraws setup`. Your settings stay in `~/.aws/config`:
 
 Facts about the other tools come from their READMEs and npm pages on 2026-12-23: [aws-azure-login](https://github.com/aws-azure-login/aws-azure-login), [az2aws](https://github.com/kuma0128/az2aws), [awzars](https://github.com/moyataka/awzars).
 
-|                                                      | entraws             | aws-azure-login                             | az2aws                                                          | awzars                           |
-| ---------------------------------------------------- | ------------------- | ------------------------------------------- | --------------------------------------------------------------- | -------------------------------- |
-| Where you type the password                          | Microsoft's page    | Terminal, or Microsoft's page in `gui` mode | Terminal, or the browser in `gui` mode                          | Microsoft's page                 |
-| Where the AWS keys are kept                          | macOS Keychain      | `~/.aws/credentials`                        | `~/.aws/credentials`, or a cache file with `credential_process` | OS keyring                       |
-| Works as `credential_process`                        | Yes                 | Not documented                              | Yes                                                             | Yes                              |
-| Opens a sign-in window when an AWS command needs one | Yes                 | No                                          | No, it asks you to run a command                                | No, it asks you to run a command |
-| Browser                                              | Your Chrome or Edge | Its own Chromium                            | Your Chrome, Edge or Chromium                                   | Your Chrome, Chromium or Edge    |
-| Direct runtime dependencies                          | 0                   | 13 npm packages                             | 8 npm packages, with Puppeteer bundled                          | One Rust binary                  |
-| Platforms                                            | macOS               | Windows, Linux, Docker, Snap                | Windows, macOS, Linux, Docker                                   | macOS on Apple Silicon, Linux    |
-| GovCloud and China                                   | No                  | Yes                                         | Yes                                                             | No                               |
+|                                                      | entraws             | aws-azure-login                             | az2aws                                                          | awzars                        |
+| ---------------------------------------------------- | ------------------- | ------------------------------------------- | --------------------------------------------------------------- | ----------------------------- |
+| Where you type the password                          | Microsoft's page    | Terminal, or Microsoft's page in `gui` mode | Terminal, or the browser in `gui` mode                          | Microsoft's page              |
+| Where the AWS keys are kept                          | macOS Keychain      | `~/.aws/credentials`                        | `~/.aws/credentials`, or a cache file with `credential_process` | OS keyring                    |
+| Works as `credential_process`                        | Yes                 | Not documented                              | Yes                                                             | Yes                           |
+| Opens a sign-in window when an AWS command needs one | Yes                 | No                                          | Not by default, it asks you to run a command                    | Only with `headless = false`  |
+| Browser                                              | Your Chrome or Edge | Its own Chromium                            | Your Chrome, Edge or Chromium                                   | Your Chrome, Chromium or Edge |
+| Direct runtime dependencies                          | 0                   | 13 npm packages                             | 8 npm packages, with Puppeteer bundled                          | One Rust binary               |
+| Platforms                                            | macOS               | Windows, macOS, Linux, Docker, Snap         | Windows, macOS, Linux, Docker                                   | macOS on Apple Silicon, Linux |
+| GovCloud and China                                   | No                  | Yes                                         | Yes                                                             | No                            |
 
 If you need Windows, GovCloud or China, use az2aws. If you prefer a single binary with no Node.js, or need Linux, look at awzars.
 
@@ -104,7 +104,7 @@ If you need Windows, GovCloud or China, use az2aws. If you prefer a single binar
 
 - The Keychain keeps keys out of plain files. A program running as you can still ask macOS for them.
 - `~/.entraws/chrome` holds a signed-in browser session. Anyone who can use your account on this Mac can use it. entraws creates it readable by you only.
-- entraws talks to the browser through a private pipe, not a network port. It asks the browser only for the request that carries the SAML response, and a test checks that a typed password never reaches entraws.
+- entraws talks to the browser through a private pipe, not a network port. It asks the browser only for its list of pages and for requests to the AWS sign-in address, and a test checks that a typed password never reaches entraws.
 - It accepts only a SAML response to the request it made itself.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
