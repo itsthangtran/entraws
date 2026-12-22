@@ -54,7 +54,14 @@ after(async () => {
 });
 
 const capture = (url: string, timeoutMs = 20_000) =>
-	captureSaml({ url, requestId, headless: true, timeoutMs, userDataDir });
+	captureSaml({
+		url,
+		requestId,
+		headless: true,
+		timeoutMs,
+		userDataDir,
+		signal: new AbortController().signal,
+	});
 
 async function assertNoBrowserLeft() {
 	const running = () =>

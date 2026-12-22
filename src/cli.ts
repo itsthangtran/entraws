@@ -1,24 +1,35 @@
 #!/usr/bin/env -S node --disable-warning=ExperimentalWarning
-import { randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { captureSaml } from "./browser.ts";
-import { readProfile, UserError } from "./config.ts";
-import { buildLoginUrl, chooseRole, parseRoles } from "./saml.ts";
+import { type Profile, readProfile, UserError } from "./config.ts";
+import {
+	credentials,
+	NO_FAILURE,
+	renew,
+	type SignInContext,
+	signIn,
+} from "./credentials.ts";
+import { getSecret, setSecret } from "./store.ts";
 import { assumeRole } from "./sts.ts";
 
 const USAGE = `Usage: entraws <command> [options]
 
 Commands:
-  login       Sign in through your browser
+  login         Sign in through your browser
+  credentials   Print AWS keys for credential_process
 
 Options:
   --profile   AWS profile name (default: AWS_PROFILE, then "default")
   --version   Print the version
   --help      Print this help
 `;
+
+class Interrupted extends Error {}
 
 function version(): string {
 	const file = new URL("../package.json", import.meta.url);
@@ -34,7 +45,8 @@ function parse() {
 	return parseArgs({
 		allowPositionals: true,
 		options: {
-			headless: { type: "boolean" },
+			after: { type: "string" },
+			auto: { type: "boolean" },
 			help: { type: "boolean" },
 			profile: { type: "string" },
 			version: { type: "boolean" },
@@ -42,20 +54,57 @@ function parse() {
 	});
 }
 
-async function login(profileName: string, headless: boolean): Promise<number> {
-	const profile = readProfile(profileName, process.env);
-	const requestId = randomUUID();
-	const saml = await captureSaml({
-		url: buildLoginUrl(profile, requestId, new Date()),
-		requestId,
-		headless,
-		timeoutMs: headless ? 10_000 : 300_000,
-		userDataDir: join(homedir(), ".entraws", "chrome"),
+function stateDir(): string {
+	return join(homedir(), ".entraws");
+}
+
+function signInContext(): SignInContext {
+	const interrupt = new AbortController();
+	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+		process.on(signal, () => interrupt.abort(new Interrupted()));
+	}
+	return {
+		dir: stateDir(),
+		signal: interrupt.signal,
+		overSsh: Boolean(process.env.SSH_CONNECTION),
+		captureSaml,
+		assumeRole,
+		getSecret,
+		setSecret,
+	};
+}
+
+async function login(profile: Profile): Promise<number> {
+	const { roleArn, expiration } = await signIn(profile, signInContext());
+	const until = new Date(expiration).toLocaleString();
+	process.stderr.write(`Signed in to ${roleArn} until ${until}\n`);
+	return 0;
+}
+
+function startWorker(profile: Profile, afterFailureId: string): void {
+	spawn(
+		process.execPath,
+		[
+			"--disable-warning=ExperimentalWarning",
+			fileURLToPath(import.meta.url),
+			"login",
+			"--auto",
+			"--after",
+			afterFailureId,
+			"--profile",
+			profile.name,
+		],
+		{ detached: true, stdio: "ignore" },
+	).unref();
+}
+
+async function printCredentials(profile: Profile): Promise<number> {
+	const json = await credentials(profile, {
+		dir: stateDir(),
+		getSecret,
+		startWorker: (afterFailureId) => startWorker(profile, afterFailureId),
 	});
-	const role = chooseRole(parseRoles(saml), profile.roleArn);
-	const keys = await assumeRole(profile, role, saml);
-	const until = new Date(keys.expiration).toLocaleString();
-	process.stderr.write(`Signed in to ${role.roleArn} until ${until}\n`);
+	process.stdout.write(`${json}\n`);
 	return 0;
 }
 
@@ -76,19 +125,27 @@ async function main(): Promise<number> {
 		process.stdout.write(USAGE);
 		return 0;
 	}
-	if (command === "login") {
-		return login(
+	const profile = () =>
+		readProfile(
 			values.profile ?? (process.env.AWS_PROFILE || "default"),
-			values.headless ?? false,
+			process.env,
 		);
+	if (command === "login") {
+		return values.auto
+			? renew(profile(), signInContext(), values.after ?? NO_FAILURE)
+			: login(profile());
 	}
+	if (command === "credentials") return printCredentials(profile());
 	return usageError(`Unknown command: ${command}`);
 }
 
 try {
 	process.exitCode = await main();
 } catch (error) {
-	if (!(error instanceof UserError)) throw error;
-	process.stderr.write(`${error.message}\n`);
-	process.exitCode = 1;
+	if (error instanceof Interrupted) {
+		process.exitCode = 130;
+	} else if (error instanceof UserError) {
+		process.stderr.write(`${error.message}\n`);
+		process.exitCode = 1;
+	} else throw error;
 }

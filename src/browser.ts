@@ -12,7 +12,6 @@ const SAML_URLS = [
 	"https://signin.aws.amazon.com/saml",
 	"https://signin.aws.amazon.com.mcas.ms/saml",
 ];
-const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const EXIT_WAIT_MS = 5000;
 
 export class Timeout extends UserError {
@@ -32,6 +31,7 @@ export interface SamlWait {
 export interface CaptureOptions extends SamlWait {
 	headless: boolean;
 	userDataDir: string;
+	signal: AbortSignal;
 }
 
 export interface Browser {
@@ -180,18 +180,16 @@ export async function waitForSaml(cdp: Cdp, wait: SamlWait): Promise<string> {
 }
 
 export async function captureSaml(options: CaptureOptions): Promise<string> {
+	const { signal } = options;
+	signal.throwIfAborted();
 	const browser = launch(options.userDataDir, options.headless);
-	let interrupted = false;
-	const interrupt = () => {
-		interrupted = true;
-		void browser.close();
-	};
-	for (const signal of SIGNALS) process.on(signal, interrupt);
+	const stop = () => void browser.close();
+	signal.addEventListener("abort", stop, { once: true });
 	try {
 		return await waitForSaml(browser.cdp, options);
 	} finally {
+		signal.removeEventListener("abort", stop);
 		await browser.close();
-		for (const signal of SIGNALS) process.off(signal, interrupt);
-		if (interrupted) process.exit(130);
+		signal.throwIfAborted();
 	}
 }

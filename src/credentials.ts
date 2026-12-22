@@ -1,0 +1,247 @@
+import { createHash, randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { Cancelled, type captureSaml, Timeout } from "./browser.ts";
+import { type Profile, UserError } from "./config.ts";
+import {
+	clearFailure,
+	LockTimeout,
+	readFailure,
+	recordFailure,
+	withLock,
+} from "./lock.ts";
+import { buildLoginUrl, chooseRole, parseRoles } from "./saml.ts";
+import type { getSecret, setSecret } from "./store.ts";
+import type { assumeRole, Credentials } from "./sts.ts";
+
+const WINDOW_MS = 300_000;
+const HEADLESS_MS = 10_000;
+const DEADLINE_MS = 50_000;
+const POLL_MS = 500;
+const SECURITY_MS = 10_000;
+const COOLDOWN_MS = 10 * 60_000;
+const MIN_REMAINING_MS = 15 * 60_000;
+const COOLDOWN_MESSAGES = ["Sign-in was cancelled.", "Sign-in timed out."];
+
+export const NO_FAILURE = "none";
+
+export interface StoredKeys extends Credentials {
+	fingerprint: string;
+}
+
+export interface SignInContext {
+	dir: string;
+	signal: AbortSignal;
+	overSsh: boolean;
+	captureSaml: typeof captureSaml;
+	assumeRole: typeof assumeRole;
+	getSecret: typeof getSecret;
+	setSecret: typeof setSecret;
+}
+
+export interface SignedIn {
+	roleArn: string;
+	expiration: string;
+}
+
+export interface CredentialsContext {
+	dir: string;
+	getSecret: typeof getSecret;
+	startWorker(afterFailureId: string): void;
+	deadlineMs?: number;
+}
+
+export function fingerprint(profile: Profile): string {
+	const { tenantId, appIdUri, roleArn = "", durationSeconds } = profile;
+	return createHash("sha256")
+		.update([tenantId, appIdUri, roleArn, durationSeconds].join("\n"))
+		.digest("hex")
+		.slice(0, 16);
+}
+
+export function isFresh(
+	keys: StoredKeys,
+	profile: Profile,
+	now: number,
+): boolean {
+	const remaining = Date.parse(keys.expiration) - now;
+	const needed = Math.min(MIN_REMAINING_MS, profile.durationSeconds * 500);
+	return keys.fingerprint === fingerprint(profile) && remaining > needed;
+}
+
+export function encodeKeys(keys: StoredKeys): string {
+	return [
+		keys.accessKeyId,
+		keys.secretAccessKey,
+		keys.sessionToken,
+		keys.expiration,
+		keys.fingerprint,
+	].join("|");
+}
+
+function decodeKeys(value: string): StoredKeys | undefined {
+	const [accessKeyId, secretAccessKey, sessionToken, expiration, print] =
+		value.split("|");
+	if (
+		!accessKeyId ||
+		!secretAccessKey ||
+		!sessionToken ||
+		!expiration ||
+		!print
+	) {
+		return undefined;
+	}
+	return {
+		accessKeyId,
+		secretAccessKey,
+		sessionToken,
+		expiration,
+		fingerprint: print,
+	};
+}
+
+async function readFreshKeys(
+	profile: Profile,
+	read: typeof getSecret,
+	timeoutMs = SECURITY_MS,
+): Promise<StoredKeys | undefined> {
+	const value = await read(profile.name, timeoutMs);
+	const keys = value === undefined ? undefined : decodeKeys(value);
+	return keys && isFresh(keys, profile, Date.now()) ? keys : undefined;
+}
+
+function capture(
+	profile: Profile,
+	context: SignInContext,
+	headless: boolean,
+): Promise<string> {
+	const requestId = randomUUID();
+	return context.captureSaml({
+		url: buildLoginUrl(profile, requestId, new Date()),
+		requestId,
+		headless,
+		timeoutMs: headless ? HEADLESS_MS : WINDOW_MS,
+		userDataDir: join(context.dir, "chrome"),
+		signal: context.signal,
+	});
+}
+
+async function storeKeys(
+	profile: Profile,
+	context: SignInContext,
+	saml: string,
+): Promise<SignedIn> {
+	const role = chooseRole(parseRoles(saml), profile.roleArn);
+	const keys = await context.assumeRole(profile, role, saml);
+	context.signal.throwIfAborted();
+	await context.setSecret(
+		profile.name,
+		encodeKeys({ ...keys, fingerprint: fingerprint(profile) }),
+	);
+	clearFailure(context.dir, profile.name);
+	return { roleArn: role.roleArn, expiration: keys.expiration };
+}
+
+export function signIn(
+	profile: Profile,
+	context: SignInContext,
+): Promise<SignedIn> {
+	return withLock(context.dir, context.signal, async () =>
+		storeKeys(profile, context, await capture(profile, context, false)),
+	);
+}
+
+async function captureQuietlyFirst(
+	profile: Profile,
+	context: SignInContext,
+): Promise<string> {
+	try {
+		return await capture(profile, context, true);
+	} catch (error) {
+		if (!(error instanceof Timeout || error instanceof Cancelled)) throw error;
+	}
+	if (context.overSsh) {
+		throw new UserError(
+			`Sign-in needs a browser window. On this Mac's screen, run: entraws login --profile ${profile.name}`,
+		);
+	}
+	return capture(profile, context, false);
+}
+
+export async function renew(
+	profile: Profile,
+	context: SignInContext,
+	afterFailureId: string,
+): Promise<number> {
+	const { dir, signal } = context;
+	try {
+		return await withLock(dir, signal, async () => {
+			if (await readFreshKeys(profile, context.getSecret)) return 0;
+			const failure = readFailure(dir, profile.name);
+			if (failure && failure.id !== afterFailureId) return 1;
+			const saml = await captureQuietlyFirst(profile, context);
+			await storeKeys(profile, context, saml);
+			return 0;
+		});
+	} catch (error) {
+		if (!(error instanceof LockTimeout)) {
+			const message =
+				error instanceof UserError
+					? error.message
+					: `Sign-in failed. Run: entraws login --profile ${profile.name}`;
+			recordFailure(dir, profile.name, message);
+		}
+		return 1;
+	}
+}
+
+function toProcessJson(keys: StoredKeys): string {
+	return JSON.stringify({
+		Version: 1,
+		AccessKeyId: keys.accessKeyId,
+		SecretAccessKey: keys.secretAccessKey,
+		SessionToken: keys.sessionToken,
+		Expiration: keys.expiration,
+	});
+}
+
+export async function credentials(
+	profile: Profile,
+	context: CredentialsContext,
+): Promise<string> {
+	const { dir, deadlineMs = DEADLINE_MS } = context;
+	const deadline = Date.now() + deadlineMs;
+	const read = () =>
+		readFreshKeys(
+			profile,
+			context.getSecret,
+			Math.min(SECURITY_MS, deadline - Date.now()),
+		);
+
+	const stored = await read();
+	if (stored) return toProcessJson(stored);
+
+	const before = readFailure(dir, profile.name);
+	if (before && COOLDOWN_MESSAGES.includes(before.message)) {
+		const age = Date.now() - before.at;
+		if (age >= 0 && age < COOLDOWN_MS) {
+			throw new UserError(
+				`${before.message}\nRun: entraws login --profile ${profile.name}`,
+			);
+		}
+	}
+
+	context.startWorker(before?.id ?? NO_FAILURE);
+	while (deadline - Date.now() > POLL_MS) {
+		await sleep(POLL_MS);
+		const keys = await read();
+		if (keys) return toProcessJson(keys);
+		const failure = readFailure(dir, profile.name);
+		if (failure && failure.id !== before?.id) {
+			throw new UserError(failure.message);
+		}
+	}
+	throw new UserError(
+		"Finish signing in in the browser window, then run your command again.",
+	);
+}
