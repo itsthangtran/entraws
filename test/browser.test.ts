@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+	Cancelled,
+	captureSaml,
+	launch,
+	Timeout,
+	waitForSaml,
+} from "../src/browser.ts";
+import { UserError } from "../src/config.ts";
+
+const AWS = "https://signin.aws.amazon.com/saml";
+const requestId = "11111111-1111-4111-8111-111111111111";
+const userDataDir = mkdtempSync(join(tmpdir(), "entraws-test-"));
+
+const response = (id: string, padding = "") =>
+	Buffer.from(`<Response InResponseTo="id${id}"/>${padding}`).toString(
+		"base64",
+	);
+const form = (saml: string, target = "_self") =>
+	`<form method="post" action="${AWS}" target="${target}"><input name="SAMLResponse" value="${saml}"></form>`;
+
+const good = response(requestId);
+const large = response(requestId, "x".repeat(200_000));
+const pages: Record<string, string> = {
+	"/good": `${form(good)}<script>document.forms[0].submit()</script>`,
+	"/large": `${form(large)}<script>document.forms[0].submit()</script>`,
+	"/hostile": `<iframe name="other"></iframe>${form(response("other"), "other")}${form(good)}<script>document.forms[0].submit();setTimeout(() => document.forms[1].submit(), 500)</script>`,
+	"/idle": "waiting",
+};
+const server = createServer((request, reply) => {
+	reply.setHeader("content-type", "text/html");
+	reply.end(pages[request.url ?? ""] ?? "");
+});
+let origin = "";
+
+before(async () => {
+	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+	origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+after(async () => {
+	server.close();
+	server.closeAllConnections();
+	rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5 });
+});
+
+const capture = (url: string, timeoutMs = 20_000) =>
+	captureSaml({ url, requestId, headless: true, timeoutMs, userDataDir });
+
+async function assertNoBrowserLeft() {
+	const running = () =>
+		spawnSync("pgrep", ["-f", userDataDir], { encoding: "utf8" }).stdout;
+	for (let i = 0; i < 20 && running(); i++) await sleep(100);
+	assert.equal(running(), "");
+}
+
+test("returns the SAML response unchanged", async () => {
+	assert.equal(await capture(`${origin}/good`), good);
+	await assertNoBrowserLeft();
+});
+
+test("returns a large SAML response", async () => {
+	assert.equal(await capture(`${origin}/large`), large);
+});
+
+test("ignores a response to another request", async () => {
+	assert.equal(await capture(`${origin}/hostile`), good);
+});
+
+test("times out when nothing is submitted", async () => {
+	const start = Date.now();
+	await assert.rejects(capture(`${origin}/idle`, 1500), Timeout);
+	assert.ok(Date.now() - start < 3000);
+	await assertNoBrowserLeft();
+});
+
+test("reports an unreachable host", async () => {
+	await assert.rejects(
+		capture("http://entraws.invalid/"),
+		(error) => error instanceof UserError && /Cannot reach/.test(error.message),
+	);
+});
+
+test("is cancelled when the window closes", async () => {
+	const { cdp, close } = launch(userDataDir, true);
+	try {
+		const url = `${origin}/idle`;
+		const waiting = waitForSaml(cdp, { url, requestId, timeoutMs: 20_000 });
+		waiting.catch(() => {});
+		let targetId: string | undefined;
+		while (!targetId) {
+			await sleep(50);
+			const { targetInfos } = await cdp.send<{
+				targetInfos: { targetId: string; url: string }[];
+			}>("Target.getTargets");
+			targetId = targetInfos.find((info) => info.url === url)?.targetId;
+		}
+		const start = Date.now();
+		await cdp.send("Target.closeTarget", { targetId });
+		await assert.rejects(waiting, Cancelled);
+		assert.ok(Date.now() - start < 2000);
+	} finally {
+		await close();
+	}
+});
