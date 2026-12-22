@@ -34,6 +34,7 @@ function parse() {
 	return parseArgs({
 		allowPositionals: true,
 		options: {
+			headless: { type: "boolean" },
 			help: { type: "boolean" },
 			profile: { type: "string" },
 			version: { type: "boolean" },
@@ -41,14 +42,14 @@ function parse() {
 	});
 }
 
-async function login(profileName: string): Promise<number> {
+async function login(profileName: string, headless: boolean): Promise<number> {
 	const profile = readProfile(profileName, process.env);
 	const requestId = randomUUID();
 	const saml = await captureSaml({
 		url: buildLoginUrl(profile, requestId, new Date()),
 		requestId,
-		headless: false,
-		timeoutMs: 300_000,
+		headless,
+		timeoutMs: headless ? 10_000 : 300_000,
 		userDataDir: join(homedir(), ".entraws", "chrome"),
 	});
 	const role = chooseRole(parseRoles(saml), profile.roleArn);
@@ -76,7 +77,10 @@ async function main(): Promise<number> {
 		return 0;
 	}
 	if (command === "login") {
-		return login(values.profile ?? (process.env.AWS_PROFILE || "default"));
+		return login(
+			values.profile ?? (process.env.AWS_PROFILE || "default"),
+			values.headless ?? false,
+		);
 	}
 	return usageError(`Unknown command: ${command}`);
 }
