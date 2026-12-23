@@ -69,6 +69,15 @@ test("rejects an unknown command or option with usage", () => {
 	}
 });
 
+test("rejects an argument after the command", () => {
+	for (const command of ["login", "credentials", "setup"]) {
+		const { status, stdout, stderr } = run([command, "work"]);
+		assert.equal(status, 2);
+		assert.equal(stdout, "");
+		assert.match(stderr, /^Unexpected argument: work\n\nUsage: entraws/);
+	}
+});
+
 const missing = (name: string) => ({
 	status: 1,
 	stdout: "",
