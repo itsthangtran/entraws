@@ -110,12 +110,70 @@ jobs:
             done
           done
 
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Two builds are identical
+        run: scripts/build.sh 0.0.0-ci && scripts/build.sh 0.0.0-ci dist-again && diff -r dist dist-again
+      - run: scripts/npm-pack.sh 0.0.0-ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: entraws-*.tgz
+          if-no-files-found: error
+
+  # Installs the new package over the published 1.1.0.
+  package:
+    needs: pack
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+      - if: runner.os != 'Linux'
+        run: ENTRAWS_TARBALL=$(node -p 'path.resolve("entraws-0.0.0-ci.tgz")') go test -tags rehearsal ./internal/cli -run TestUpgrade -v
+      - name: Upgrade with an unlocked keyring
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libsecret-tools gnome-keyring dbus-x11
+          ENTRAWS_TARBALL=$PWD/entraws-0.0.0-ci.tgz dbus-run-session -- bash -c 'printf test | gnome-keyring-daemon --unlock --components=secrets && go test -tags rehearsal ./internal/cli -run TestUpgrade -v'
+
   # The one check that main requires, so the matrix can change without editing the ruleset.
   ci-ok:
     if: always()
-    needs: [test, go, go-lint]
+    needs: [test, go, go-lint, package]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - run: test "${{ needs.test.result }} ${{ needs.go.result }} ${{ needs.go-lint.result }}" = "success success success"
+      - run: test "${{ needs.test.result }} ${{ needs.go.result }} ${{ needs.go-lint.result }} ${{ needs.package.result }}" = "success success success success"
