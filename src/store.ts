@@ -6,7 +6,8 @@ import { UserError } from "./config.ts";
 import { hasCode, writeAtomically } from "./files.ts";
 
 const SERVICE = "entraws";
-const DEFAULT_TIMEOUT_MS = 10_000;
+// The first Windows PowerShell start can take more than 10 seconds.
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 interface Result {
 	code: number | string;

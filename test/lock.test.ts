@@ -83,7 +83,8 @@ test("Ctrl+C ends a waiting login", async () => {
 			stdio: "ignore",
 		});
 		const exited = once(waiter, "exit");
-		await sleep(1500);
+		// A slow CI machine needs seconds to start the CLI and install its handlers.
+		await sleep(5000);
 		assert.equal(waiter.exitCode, null);
 		const start = Date.now();
 		waiter.kill("SIGINT");
