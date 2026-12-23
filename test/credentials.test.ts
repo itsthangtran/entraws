@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { Cancelled, type CaptureOptions, Timeout } from "../src/browser.ts";
-import { type Profile, UserError } from "../src/config.ts";
+import type { Profile } from "../src/config.ts";
 import {
 	credentials,
 	encodeKeys,
@@ -14,6 +14,7 @@ import {
 	type SignInContext,
 	signIn,
 } from "../src/credentials.ts";
+import { UserError } from "../src/errors.ts";
 import { clearFailure, readFailure, recordFailure } from "../src/lock.ts";
 
 const ROLE = "arn:aws:iam::123456789012:role/dev";
@@ -120,11 +121,11 @@ test("waits for the worker's keys", async () => {
 });
 
 test("reports a new failure and ignores the old one", async () => {
-	recordFailure(dir, "stage", "old problem");
+	recordFailure(dir, "stage", "old problem", false);
 	const old = readFailure(dir, "stage");
 	const run = get((after) => {
 		assert.equal(after, old?.id);
-		setTimeout(() => recordFailure(dir, "stage", "new problem"), 700);
+		setTimeout(() => recordFailure(dir, "stage", "new problem", false), 700);
 	});
 	await assert.rejects(run, (error: Error) => {
 		assert.ok(error instanceof UserError);
@@ -197,15 +198,27 @@ test("a worker waits longer for its read on Windows only", async () => {
 });
 
 test("cools down after the user closes the window", async () => {
-	for (const message of ["Sign-in was cancelled.", "Sign-in timed out."]) {
-		recordFailure(dir, "stage", message);
+	for (const message of ["Sign-in was cancelled.", "Any other text."]) {
+		recordFailure(dir, "stage", message, true);
 		await assert.rejects(get(noWorker), /entraws login --profile stage/);
 	}
+	recordFailure(dir, "stage", "Sign-in was cancelled.", false);
+	let spawned = false;
+	const uncooled = get(() => {
+		spawned = true;
+	}, 1600);
+	await assert.rejects(uncooled, /Finish signing in/);
+	assert.ok(spawned);
 	for (const offset of [-11 * 60_000, 60_000]) {
 		const at = Date.now() + offset;
 		writeFileSync(
 			join(dir, "failure-stage.json"),
-			JSON.stringify({ id: "x", at, message: "Sign-in timed out." }),
+			JSON.stringify({
+				id: "x",
+				at,
+				message: "Sign-in timed out.",
+				cooldown: true,
+			}),
 		);
 		let started = false;
 		const run = get(() => {
@@ -217,7 +230,8 @@ test("cools down after the user closes the window", async () => {
 });
 
 test("falls back to keys that still work when the renewal fails", async () => {
-	const failNow = () => recordFailure(dir, "stage", "Sign-in was cancelled.");
+	const failNow = () =>
+		recordFailure(dir, "stage", "Sign-in was cancelled.", true);
 	const expiration = minutes(10);
 	stored = encodeKeys(keys(expiration));
 	assert.equal(JSON.parse(await get(failNow)).Expiration, expiration);
@@ -234,12 +248,30 @@ test("falls back to keys that still work when the renewal fails", async () => {
 });
 
 test("renews without a window", async () => {
-	recordFailure(dir, "stage", "old problem");
+	recordFailure(dir, "stage", "old problem", false);
 	const id = readFailure(dir, "stage")?.id ?? "";
 	assert.equal(await renew(profile, context(), id), 0);
 	assert.deepEqual(captures, [true]);
 	assert.equal(readFailure(dir, "stage"), undefined);
 	assert.ok(stored?.endsWith(fingerprint(profile)));
+});
+
+test("a login by hand records a cooldown only for a closed or timed out window", async () => {
+	const failing = (error: Error) =>
+		signIn(
+			profile,
+			context(() => {
+				throw error;
+			}),
+		);
+	for (const error of [new Cancelled("closed"), new Timeout("slow")]) {
+		clearFailure(dir, "stage");
+		await assert.rejects(failing(error), error);
+		assert.equal(readFailure(dir, "stage")?.cooldown, true);
+	}
+	clearFailure(dir, "stage");
+	await assert.rejects(failing(new UserError("Cannot reach")), UserError);
+	assert.equal(readFailure(dir, "stage"), undefined);
 });
 
 test("a closed login window stops the worker that waits for it", async () => {
@@ -264,18 +296,23 @@ test("a queued worker does not sign in again", async () => {
 	stored = encodeKeys(keys(minutes(60)));
 	assert.equal(await renew(profile, context(), "none"), 0);
 	stored = undefined;
-	recordFailure(dir, "stage", "new problem");
+	recordFailure(dir, "stage", "new problem", false);
 	assert.equal(await renew(profile, context(), "none"), 1);
 	assert.deepEqual(captures, []);
 	assert.equal(readFailure(dir, "stage")?.message, "new problem");
 });
 
 test("records why a renewal failed", async () => {
-	const failed = async (used: SignInContext, message: RegExp) => {
+	const failed = async (
+		used: SignInContext,
+		message: RegExp,
+		cooldown = false,
+	) => {
 		clearFailure(dir, "stage");
 		captures = [];
 		assert.equal(await renew(profile, used, "none"), 1);
 		assert.match(readFailure(dir, "stage")?.message ?? "", message);
+		assert.equal(readFailure(dir, "stage")?.cooldown, cooldown);
 	};
 	const always = (error: Error) => () => {
 		throw error;
@@ -288,10 +325,12 @@ test("records why a renewal failed", async () => {
 	await failed(
 		context(always(new Cancelled("Sign-in was cancelled."))),
 		/^Sign-in was cancelled\.$/,
+		true,
 	);
 	await failed(
 		context(always(new Timeout("Sign-in timed out."))),
 		/^Sign-in timed out\.$/,
+		true,
 	);
 	await failed(
 		context(always(new Error("raw secret"))),
@@ -311,7 +350,7 @@ test("records why a renewal failed", async () => {
 
 test("a login by hand always opens the window and stores the keys", async () => {
 	stored = encodeKeys(keys(minutes(60)));
-	recordFailure(dir, "stage", "Sign-in was cancelled.");
+	recordFailure(dir, "stage", "Sign-in was cancelled.", true);
 	const result = await signIn(profile, context());
 	assert.equal(result.roleArn, ROLE);
 	assert.deepEqual(captures, [false]);

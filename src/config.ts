@@ -1,10 +1,8 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-
-export class UserError extends Error {
-	override name = "UserError";
-}
+import { UserError } from "./errors.ts";
+import { parseLine } from "./ini.ts";
 
 export interface Profile {
 	name: string;
@@ -46,24 +44,6 @@ function readText(file: string): string {
 		}
 		throw error;
 	}
-}
-
-export type ConfigLine =
-	{ header: string } | { header?: undefined; key: string; value: string };
-
-/** Returns nothing for blank lines, comments and indented lines. */
-export function parseLine(line: string): ConfigLine | undefined {
-	if (/^(\s|[#;]|$)/.test(line)) return undefined;
-	if (line.startsWith("[")) {
-		const header = /^\[\s*(.*?)\s*\]/.exec(line)?.[1] ?? "";
-		return { header: header.replace(/\s+/, " ") };
-	}
-	const equals = line.indexOf("=");
-	if (equals < 0) return undefined;
-	return {
-		key: line.slice(0, equals).trim(),
-		value: line.slice(equals + 1).trim(),
-	};
 }
 
 function readSection(

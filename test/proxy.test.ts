@@ -10,7 +10,7 @@ import {
 	describe,
 	test,
 } from "node:test";
-import { UserError } from "../src/config.ts";
+import { UserError } from "../src/errors.ts";
 import { assumeRole } from "../src/sts.ts";
 
 const [major = 0, minor = 0] = process.versions.node.split(".").map(Number);

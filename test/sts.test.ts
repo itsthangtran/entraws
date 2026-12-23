@@ -5,7 +5,7 @@ import https from "node:https";
 import type { AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
 import { after, before, type TestContext, test } from "node:test";
-import { UserError } from "../src/config.ts";
+import { UserError } from "../src/errors.ts";
 import { assumeRole } from "../src/sts.ts";
 
 const profile = { region: "eu-west-1", durationSeconds: 7200 };

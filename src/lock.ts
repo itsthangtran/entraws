@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { UserError } from "./config.ts";
+import { UserError } from "./errors.ts";
 import { hasCode, writeAtomically } from "./files.ts";
 
 const RETRY_MS = 250;
@@ -17,6 +17,7 @@ export interface Failure {
 	id: string;
 	at: number;
 	message: string;
+	cooldown: boolean;
 }
 
 export async function withLock<T>(
@@ -74,8 +75,14 @@ export function recordFailure(
 	dir: string,
 	profile: string,
 	message: string,
+	cooldown: boolean,
 ): void {
-	const failure: Failure = { id: randomUUID(), at: Date.now(), message };
+	const failure: Failure = {
+		id: randomUUID(),
+		at: Date.now(),
+		message,
+		cooldown,
+	};
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	writeAtomically(failurePath(dir, profile), JSON.stringify(failure), 0o600);
 }

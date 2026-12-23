@@ -15,7 +15,7 @@ import {
 	Timeout,
 	waitForSaml,
 } from "../src/browser.ts";
-import { UserError } from "../src/config.ts";
+import { UserError } from "../src/errors.ts";
 
 const AWS = "https://signin.aws.amazon.com/saml";
 const requestId = "11111111-1111-4111-8111-111111111111";

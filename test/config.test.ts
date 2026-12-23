@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { readProfile, UserError } from "../src/config.ts";
+import { readProfile } from "../src/config.ts";
+import { UserError } from "../src/errors.ts";
 
 const TENANT = "00000000-0000-0000-0000-000000000000";
 const dir = mkdtempSync(join(tmpdir(), "entraws-config-"));

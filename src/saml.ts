@@ -1,5 +1,6 @@
 import { deflateRawSync } from "node:zlib";
-import { type Profile, UserError } from "./config.ts";
+import type { Profile } from "./config.ts";
+import { UserError } from "./errors.ts";
 
 const ROLE_ATTRIBUTE = "https://aws.amazon.com/SAML/Attributes/Role";
 

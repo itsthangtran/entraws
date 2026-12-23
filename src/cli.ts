@@ -11,7 +11,6 @@ import {
 	credentialsPath,
 	type Profile,
 	readProfile,
-	UserError,
 } from "./config.ts";
 import {
 	credentials,
@@ -20,6 +19,7 @@ import {
 	type SignInContext,
 	signIn,
 } from "./credentials.ts";
+import { UserError } from "./errors.ts";
 import { setup } from "./setup.ts";
 import { getSecret, setSecret } from "./store.ts";
 import { assumeRole } from "./sts.ts";
