@@ -13,9 +13,6 @@
 	"engines": {
 		"node": ">=22.18"
 	},
-	"os": [
-		"darwin"
-	],
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/itsthangtran/entraws.git"

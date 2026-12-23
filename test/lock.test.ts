@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import {
 	clearFailure,
 	readFailure,
@@ -71,9 +72,14 @@ test("Ctrl+C ends a waiting login", async () => {
 		"[profile t]\nazure_tenant_id=00000000-0000-0000-0000-000000000000\nazure_app_id_uri=https://example.com/saml\n",
 	);
 	await withLock(dir, signal, async () => {
-		const cli = new URL("../src/cli.ts", import.meta.url).pathname;
+		const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 		const waiter = spawn(process.execPath, [cli, "login", "--profile", "t"], {
-			env: { ...process.env, HOME: home, AWS_CONFIG_FILE: config },
+			env: {
+				...process.env,
+				HOME: home,
+				USERPROFILE: home,
+				AWS_CONFIG_FILE: config,
+			},
 			stdio: "ignore",
 		});
 		const exited = once(waiter, "exit");
@@ -81,7 +87,10 @@ test("Ctrl+C ends a waiting login", async () => {
 		assert.equal(waiter.exitCode, null);
 		const start = Date.now();
 		waiter.kill("SIGINT");
-		assert.deepEqual(await exited, [130, null]);
+		// Windows cannot send Ctrl+C to one process, so there it is only killed.
+		const expected =
+			process.platform === "win32" ? [null, "SIGINT"] : [130, null];
+		assert.deepEqual(await exited, expected);
 		assert.ok(Date.now() - start < 1000);
 	});
 });

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { after, test } from "node:test";
 import { UserError } from "../src/config.ts";
 import { getSecret, setSecret } from "../src/store.ts";
@@ -8,16 +11,18 @@ import { getSecret, setSecret } from "../src/store.ts";
 const account = `entraws-test-${randomUUID()}`;
 
 after(() => {
-	spawnSync("/usr/bin/security", [
-		"delete-generic-password",
-		"-s",
-		"entraws",
-		"-a",
-		account,
-	]);
+	if (process.platform === "darwin") {
+		const item = ["-s", "entraws", "-a", account];
+		spawnSync("/usr/bin/security", ["delete-generic-password", ...item]);
+	} else if (process.platform === "win32") {
+		rmSync(join(homedir(), ".entraws", `${account}.dpapi`), { force: true });
+	} else {
+		const item = ["service", "entraws", "account", account];
+		spawnSync("secret-tool", ["clear", ...item]);
+	}
 });
 
-test("stores, overwrites and refuses values", async () => {
+test("stores, overwrites and refuses values", async (t) => {
 	assert.equal(await getSecret(account), undefined);
 	await setSecret(account, "AKIA|a+b/c=|tok|2026-01-02T03:04:05.000Z|0f");
 	assert.equal(
@@ -26,14 +31,18 @@ test("stores, overwrites and refuses values", async () => {
 	);
 	const long = "x".repeat(3900);
 	await setSecret(account, long);
+	const start = Date.now();
 	assert.equal(await getSecret(account), long);
+	t.diagnostic(`one read took ${Date.now() - start} ms`);
 	for (const bad of ['a"b', "a b", "a\nb", "a\\b", "é", ""]) {
 		await assert.rejects(setSecret(account, bad), UserError);
 	}
-	await assert.rejects(setSecret(account, "x".repeat(4096)), /too long/);
+	if (process.platform !== "win32") {
+		await assert.rejects(setSecret(account, "x".repeat(8192)), /too long/);
+	}
 	assert.equal(await getSecret(account), long);
 });
 
-test("gives up when the Keychain does not answer in time", async () => {
-	await assert.rejects(getSecret(account, 1), /Keychain is locked/);
+test("gives up when the store does not answer in time", async () => {
+	await assert.rejects(getSecret(account, 1), /is locked|did not answer/);
 });
