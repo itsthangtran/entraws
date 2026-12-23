@@ -145,7 +145,8 @@ export function launch(userDataDir: string, headless: boolean): Browser {
 
 export async function waitForSaml(cdp: Cdp, wait: SamlWait): Promise<string> {
 	const t0 = Date.now();
-	const mark = (name: string) => console.log(`PROBE ${name} ${Date.now() - t0}`);
+	const mark = (name: string) =>
+		console.log(`PROBE ${name} ${Date.now() - t0}`);
 	const result = Promise.withResolvers<string>();
 	const page = Promise.withResolvers<string>();
 	let targetId: string | undefined;
