@@ -20,7 +20,8 @@ func isSpace(r rune) bool {
 	return r == '\uFEFF' || r != '\u0085' && unicode.IsSpace(r)
 }
 
-func trim(s string) string { return strings.TrimFunc(s, isSpace) }
+// Trim removes the same characters as trim in JavaScript.
+func Trim(s string) string { return strings.TrimFunc(s, isSpace) }
 
 // ParseLine reports false for blank lines, comments and indented lines.
 func ParseLine(line string) (Line, bool) {
@@ -34,13 +35,13 @@ func ParseLine(line string) (Line, bool) {
 	if !found {
 		return Line{}, false
 	}
-	return Line{Key: trim(key), Value: trim(value)}, true
+	return Line{Key: Trim(key), Value: Trim(value)}, true
 }
 
 // parseHeader reduces only the first run of spaces to one space.
 func parseHeader(line string) string {
 	inner, _, found := strings.Cut(line[1:], "]")
-	inner = trim(inner)
+	inner = Trim(inner)
 	if !found || strings.ContainsAny(inner, "\r\n\u2028\u2029") {
 		return ""
 	}
@@ -103,7 +104,7 @@ func (s *Section) EndOfKeys() int {
 		if _, ok := ParseLine(line); ok {
 			return i + 1
 		}
-		if strings.IndexFunc(line, isSpace) == 0 && trim(line) != "" {
+		if strings.IndexFunc(line, isSpace) == 0 && Trim(line) != "" {
 			return i + 1
 		}
 	}
