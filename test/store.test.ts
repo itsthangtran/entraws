@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import childProcess, { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -44,5 +45,25 @@ test("stores, overwrites and refuses values", async (t) => {
 });
 
 test("gives up when the store does not answer in time", async () => {
-	await assert.rejects(getSecret(account, 1), /is locked|did not answer/);
+	const { execFile } = childProcess;
+	const silent = ["-e", "setInterval(() => {}, 60_000)"];
+	childProcess.execFile = ((
+		_file: string,
+		_args: string[],
+		options: object,
+		callback: () => void,
+	) =>
+		execFile(
+			process.execPath,
+			silent,
+			options,
+			callback,
+		)) as unknown as typeof execFile;
+	syncBuiltinESMExports();
+	try {
+		await assert.rejects(getSecret(account, 100), /is locked|did not answer/);
+	} finally {
+		childProcess.execFile = execFile;
+		syncBuiltinESMExports();
+	}
 });
