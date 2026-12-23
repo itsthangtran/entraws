@@ -9,6 +9,8 @@ const SAML_URLS = [
 	"https://signin.aws.amazon.com/saml",
 	"https://signin.aws.amazon.com.mcas.ms/saml",
 ];
+// The first start after a boot can take over 20 seconds.
+const START_MS = 40_000;
 const EXIT_WAIT_MS = 5000;
 
 export class Timeout extends UserError {
@@ -22,6 +24,7 @@ export class Cancelled extends UserError {
 export interface SamlWait {
 	url: string;
 	requestId: string;
+	/** Counted from the moment the browser is ready. */
 	timeoutMs: number;
 }
 
@@ -150,10 +153,14 @@ export async function waitForSaml(cdp: Cdp, wait: SamlWait): Promise<string> {
 	let sessionId: string | undefined;
 
 	const cancel = () => result.reject(new Cancelled("Sign-in was cancelled."));
-	const timer = setTimeout(
-		() => result.reject(new Timeout("Sign-in timed out.")),
-		wait.timeoutMs,
-	);
+	let finished = false;
+	let timer: NodeJS.Timeout | undefined;
+	const limit = (ms: number, message: string) => {
+		clearTimeout(timer);
+		if (finished) return;
+		timer = setTimeout(() => result.reject(new Timeout(message)), ms);
+	};
+	limit(START_MS, "The browser did not start in time.");
 	cdp.closed.then((startError) => {
 		if (!startError) cancel();
 		else {
@@ -205,6 +212,7 @@ export async function waitForSaml(cdp: Cdp, wait: SamlWait): Promise<string> {
 	const start = async () => {
 		await cdp.send("Target.setDiscoverTargets", { discover: true });
 		targetId = await page.promise;
+		limit(wait.timeoutMs, "Sign-in timed out.");
 		const attached = await cdp.send<{ sessionId: string }>(
 			"Target.attachToTarget",
 			{ targetId, flatten: true },
@@ -232,6 +240,7 @@ export async function waitForSaml(cdp: Cdp, wait: SamlWait): Promise<string> {
 	try {
 		return await result.promise;
 	} finally {
+		finished = true;
 		clearTimeout(timer);
 	}
 }
