@@ -45,7 +45,7 @@ entraws setup             # make them
 
 ## Daily use
 
-Use AWS as usual:
+Use AWS as usual. Replace `work` with the name of your profile; `aws configure list-profiles` shows them:
 
 ```sh
 aws sts get-caller-identity --profile work
