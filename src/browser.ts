@@ -144,6 +144,8 @@ export function launch(userDataDir: string, headless: boolean): Browser {
 }
 
 export async function waitForSaml(cdp: Cdp, wait: SamlWait): Promise<string> {
+	const t0 = Date.now();
+	const mark = (name: string) => console.log(`PROBE ${name} ${Date.now() - t0}`);
 	const result = Promise.withResolvers<string>();
 	const page = Promise.withResolvers<string>();
 	let targetId: string | undefined;
@@ -188,6 +190,7 @@ export async function waitForSaml(cdp: Cdp, wait: SamlWait): Promise<string> {
 				sessionId,
 			)
 			.catch(() => {});
+		mark("saml");
 		result.resolve(saml);
 	};
 
@@ -204,7 +207,9 @@ export async function waitForSaml(cdp: Cdp, wait: SamlWait): Promise<string> {
 
 	const start = async () => {
 		await cdp.send("Target.setDiscoverTargets", { discover: true });
+		mark("answered");
 		targetId = await page.promise;
+		mark("page");
 		const attached = await cdp.send<{ sessionId: string }>(
 			"Target.attachToTarget",
 			{ targetId, flatten: true },
@@ -215,11 +220,13 @@ export async function waitForSaml(cdp: Cdp, wait: SamlWait): Promise<string> {
 			{ patterns: SAML_URLS.map((urlPattern) => ({ urlPattern })) },
 			sessionId,
 		);
+		mark("ready");
 		const { errorText } = await cdp.send<{ errorText?: string }>(
 			"Page.navigate",
 			{ url: wait.url },
 			sessionId,
 		);
+		mark("navigated");
 		// An aborted load means the window closed; targetDestroyed reports that.
 		if (errorText && errorText !== "net::ERR_ABORTED") {
 			throw new UserError(
