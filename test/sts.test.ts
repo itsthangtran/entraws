@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createServer, type Server } from "node:http";
+import http, { createServer, type Server } from "node:http";
+import https from "node:https";
 import type { AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
 import { after, before, type TestContext, test } from "node:test";
@@ -45,14 +46,18 @@ after(() => {
 
 /** Sends the STS request to `target` and records the URL it was meant for. */
 function redirect(t: TestContext, target = origin): string[] {
-	const realFetch = globalThis.fetch;
 	const requested: string[] = [];
 	t.mock.method(
-		globalThis,
-		"fetch",
-		(url: string | URL | Request, init?: RequestInit) => {
-			requested.push(String(url));
-			return realFetch(target, init);
+		https,
+		"request",
+		(
+			url: string,
+			{ method, headers }: https.RequestOptions,
+			listener: (response: http.IncomingMessage) => void,
+		) => {
+			requested.push(url);
+			const agent = new http.Agent();
+			return http.request(target, { method, headers, agent }, listener);
 		},
 	);
 	return requested;
@@ -153,6 +158,23 @@ test("reports a refused connection", async (t) => {
 	redirect(t, target);
 	await assert.rejects(
 		assumeRole(profile, role, assertion),
-		failsWith(/Cannot reach sts\./),
+		failsWith(/^Cannot reach sts\..*: .*ECONNREFUSED/),
+	);
+});
+
+test("keeps the proxy password that older Node versions quote out of the message", async (t) => {
+	t.mock.method(https, "request", () => {
+		throw Object.assign(
+			new Error(
+				"Failed to establish tunnel to sts.eu-west-1.amazonaws.com:443 via http://me:hunter2@proxy:8080: HTTP/1.1 407 Proxy Authentication Required",
+			),
+			{ code: "ERR_PROXY_TUNNEL" },
+		);
+	});
+	await assert.rejects(
+		assumeRole(profile, role, assertion),
+		failsWith(
+			"Cannot reach sts.eu-west-1.amazonaws.com: the proxy refused the connection with HTTP 407. Check your network or VPN.",
+		),
 	);
 });
