@@ -19,7 +19,7 @@
 	},
 	"scripts": {
 		"build": "tsc",
-		"check": "tsc --noEmit && biome check .",
+		"check": "tsc --noEmit && tsc -p test && biome check .",
 		"test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\"",
 		"prepack": "npm run build"
 	},
