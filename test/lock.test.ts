@@ -97,9 +97,9 @@ test("Ctrl+C ends a waiting login", async () => {
 });
 
 test("keeps the last failure of each profile", () => {
-	recordFailure(dir, "stage", "one");
+	recordFailure(dir, "stage", "one", false);
 	const first = readFailure(dir, "stage");
-	recordFailure(dir, "stage", "two");
+	recordFailure(dir, "stage", "two", false);
 	const second = readFailure(dir, "stage");
 	assert.equal(second?.message, "two");
 	assert.notEqual(second?.id, first?.id);

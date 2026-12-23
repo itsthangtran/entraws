@@ -2,7 +2,8 @@ import https from "node:https";
 import type { Duplex } from "node:stream";
 import { text } from "node:stream/consumers";
 import tls from "node:tls";
-import { type Profile, UserError } from "./config.ts";
+import type { Profile } from "./config.ts";
+import { UserError } from "./errors.ts";
 import type { Role } from "./saml.ts";
 
 export interface Credentials {

@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Cancelled, type captureSaml, Timeout } from "./browser.ts";
-import { type Profile, UserError } from "./config.ts";
+import type { Profile } from "./config.ts";
+import { UserError } from "./errors.ts";
 import {
 	clearFailure,
 	LockTimeout,
@@ -25,7 +26,6 @@ const FIRST_SECURITY_MS = process.platform === "win32" ? 30_000 : SECURITY_MS;
 const COOLDOWN_MS = 10 * 60_000;
 const MIN_REMAINING_MS = 15 * 60_000;
 const MIN_USABLE_MS = 60_000;
-const COOLDOWN_MESSAGES = ["Sign-in was cancelled.", "Sign-in timed out."];
 
 export const NO_FAILURE = "none";
 
@@ -161,7 +161,7 @@ export function signIn(
 		} catch (error) {
 			// Stops a waiting worker from opening a second window.
 			if (error instanceof Cancelled || error instanceof Timeout) {
-				recordFailure(context.dir, profile.name, error.message);
+				recordFailure(context.dir, profile.name, error.message, true);
 			}
 			throw error;
 		}
@@ -211,7 +211,8 @@ export async function renew(
 				error instanceof UserError
 					? error.message
 					: `Sign-in failed. Run: entraws login --profile ${profile.name}`;
-			recordFailure(dir, profile.name, message);
+			const cooldown = error instanceof Cancelled || error instanceof Timeout;
+			recordFailure(dir, profile.name, message, cooldown);
 		}
 		return 1;
 	}
@@ -259,7 +260,7 @@ async function renewedKeys(
 ): Promise<StoredKeys> {
 	const { dir } = context;
 	const before = readFailure(dir, profile.name);
-	if (before && COOLDOWN_MESSAGES.includes(before.message)) {
+	if (before?.cooldown) {
 		const age = Date.now() - before.at;
 		if (age >= 0 && age < COOLDOWN_MS) {
 			throw new UserError(

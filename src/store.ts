@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { UserError } from "./config.ts";
+import { UserError } from "./errors.ts";
 import { hasCode, writeAtomically } from "./files.ts";
 
 const SERVICE = "entraws";

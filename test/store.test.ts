@@ -5,7 +5,7 @@ import { rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { UserError } from "../src/config.ts";
+import { UserError } from "../src/errors.ts";
 import { getSecret, setSecret } from "../src/store.ts";
 
 const account = `entraws-test-${randomUUID()}`;

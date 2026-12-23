@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inflateRawSync } from "node:zlib";
-import { UserError } from "../src/config.ts";
+import { UserError } from "../src/errors.ts";
 import { buildLoginUrl, chooseRole, parseRoles } from "../src/saml.ts";
 
 const TENANT = "00000000-0000-0000-0000-000000000000";

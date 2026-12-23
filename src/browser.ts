@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { existsSync, mkdirSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { type Cdp, connect } from "./cdp.ts";
-import { UserError } from "./config.ts";
+import { UserError } from "./errors.ts";
 
 const SAML_URLS = [
 	"https://signin.aws.amazon.com/saml",
