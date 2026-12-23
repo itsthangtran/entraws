@@ -15,6 +15,7 @@ import {
 	Timeout,
 	waitForSaml,
 } from "../src/browser.ts";
+import type { Cdp, CdpEvent } from "../src/cdp.ts";
 import { UserError } from "../src/errors.ts";
 
 const AWS = "https://signin.aws.amazon.com/saml";
@@ -116,6 +117,62 @@ test("times out when nothing is submitted", async () => {
 	await assert.rejects(capture(`${origin}/idle`, 1500), Timeout);
 	assert.ok(Date.now() - start < 10_000);
 	await assertNoBrowserLeft();
+});
+
+/** A browser that answers its first command only when `ready` resolves. */
+function slowBrowser(ready: Promise<void>, onNavigate: () => CdpEvent[]): Cdp {
+	let emit: (event: CdpEvent) => void = () => {};
+	return {
+		closed: new Promise(() => {}),
+		on: (listener) => {
+			emit = listener;
+		},
+		send: async <T>(method: string) => {
+			if (method === "Target.setDiscoverTargets") {
+				await ready;
+				const targetInfo = { targetId: "page", type: "page" };
+				emit({ method: "Target.targetCreated", params: { targetInfo } });
+			}
+			if (method === "Page.navigate") onNavigate().forEach(emit);
+			return { sessionId: "session" } as T;
+		},
+	};
+}
+
+test("does not count a slow browser start as sign-in time", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const ready = Promise.withResolvers<void>();
+	const navigated = Promise.withResolvers<void>();
+	const cdp = slowBrowser(ready.promise, () => {
+		navigated.resolve();
+		return [];
+	});
+	const waiting = waitForSaml(cdp, { url: AWS, requestId, timeoutMs: 10_000 });
+	let failure: Error | undefined;
+	waiting.catch((error) => {
+		failure = error;
+	});
+	t.mock.timers.tick(39_000);
+	ready.resolve();
+	await navigated.promise;
+	t.mock.timers.tick(9999);
+	await new Promise(setImmediate);
+	assert.equal(failure, undefined);
+	t.mock.timers.tick(1);
+	await assert.rejects(waiting, /^Timeout: Sign-in timed out\.$/);
+});
+
+test("gives up on a browser that never answers", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const ready = Promise.withResolvers<void>();
+	const cdp = slowBrowser(ready.promise, () => []);
+	const waiting = waitForSaml(cdp, { url: AWS, requestId, timeoutMs: 10_000 });
+	t.mock.timers.tick(40_000);
+	await assert.rejects(
+		waiting,
+		(error) =>
+			error instanceof Timeout && /did not start in time/.test(error.message),
+	);
 });
 
 test("reports an unreachable host", async () => {

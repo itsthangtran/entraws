@@ -6,7 +6,8 @@ import { UserError } from "./errors.ts";
 import { hasCode, writeAtomically } from "./files.ts";
 
 const RETRY_MS = 250;
-const WAIT_MS = 400_000;
+// Longer than one renewal with two browser starts and a full sign-in window.
+const WAIT_MS = 540_000;
 const SQLITE_BUSY = 5;
 
 export class LockTimeout extends UserError {

@@ -123,6 +123,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 ## Limits
 
 - The first sign-in needs a screen.
+- The browser gets 40 seconds to start. The first start after a boot can be slow, so a sign-in window may open after your command has stopped waiting.
 - Windows and Linux are experimental. WSL and servers without a keyring are not supported.
 - Commercial AWS regions only, not GovCloud or China.
 - Microsoft Entra ID only.
