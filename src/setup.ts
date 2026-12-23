@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
 	chmodSync,
@@ -26,6 +27,10 @@ interface Section {
 	lines: string[];
 }
 
+const WINDOWS = process.platform === "win32";
+const RUNNABLE_HOME = WINDOWS ? /^[A-Za-z0-9_:\\.~+@-]+$/ : /^[^\s'"]+$/;
+const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
+
 type ProfileState = "changed" | "unchanged" | "foreign" | "unsafe";
 
 function hasCode(error: unknown, code: string): boolean {
@@ -49,18 +54,25 @@ function shellQuote(value: string): string {
 }
 
 function launcherPath(home: string): string {
-	return join(home, ".entraws", "bin", "entraws");
+	return join(home, ".entraws", "bin", WINDOWS ? "entraws.cmd" : "entraws");
 }
 
-function checkInstallation(home: string, cliPath: string): void {
-	if (cliPath.includes("/_npx/")) {
-		throw new UserError("Install it first: npm install -g entraws");
-	}
-	if (/[\s'"]/.test(home)) {
-		throw new UserError(
-			`Your home path contains a space or a quote, which AWS tools cannot run commands from: ${home}`,
-		);
-	}
+/** The 8.3 name, or the same path when the drive has none. */
+function shortPath(path: string): string {
+	return execSync('for %I in ("%ENTRAWS_PATH%") do @echo %~sI', {
+		encoding: "utf8",
+		env: { ...process.env, ENTRAWS_PATH: path },
+		windowsHide: true,
+	}).trim();
+}
+
+function usablePath(path: string, allowed: RegExp): string {
+	if (allowed.test(path)) return path;
+	const short = WINDOWS ? shortPath(path) : path;
+	if (allowed.test(short)) return short;
+	throw new UserError(
+		`This path contains a space, a quote or a special character, so AWS tools cannot run entraws from it: ${path}`,
+	);
 }
 
 export function writeLauncher(
@@ -72,7 +84,31 @@ export function writeLauncher(
 	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 	writeAtomically(
 		path,
-		`#!/bin/sh
+		WINDOWS ? cmdLauncher(nodePath, cliPath) : shLauncher(nodePath, cliPath),
+		0o755,
+	);
+}
+
+function cmdLauncher(nodePath: string, cliPath: string): string {
+	const quoted = (path: string) =>
+		usablePath(path, PRINTABLE_ASCII).replaceAll("%", "%%");
+	return `@echo off
+setlocal
+set "node=${quoted(nodePath)}"
+set "cli=${quoted(cliPath)}"
+if not exist "%node%" for %%i in (node.exe) do set "node=%%~$PATH:i"
+if not exist "%node%" goto missing
+if not exist "%cli%" goto missing
+"%node%" --disable-warning=ExperimentalWarning "%cli%" %*
+exit /b %errorlevel%
+:missing
+echo entraws: run npm install -g entraws ^&^& entraws setup>&2
+exit /b 1
+`.replaceAll("\n", "\r\n");
+}
+
+function shLauncher(nodePath: string, cliPath: string): string {
+	return `#!/bin/sh
 node=${shellQuote(nodePath)}
 cli=${shellQuote(cliPath)}
 [ -x "$node" ] || node=$(command -v node)
@@ -81,9 +117,7 @@ if [ -z "$node" ] || [ ! -f "$cli" ]; then
 	exit 1
 fi
 exec "$node" --disable-warning=ExperimentalWarning "$cli" "$@"
-`,
-		0o755,
-	);
+`;
 }
 
 function readFile(path: string): string {
@@ -232,9 +266,11 @@ function replaceFile(path: string, text: string): void {
 }
 
 export function setup(options: SetupOptions): string[] {
-	const { home, nodePath, cliPath, configFile, credentialsFile, dryRun } =
-		options;
-	checkInstallation(home, cliPath);
+	const { nodePath, cliPath, configFile, credentialsFile, dryRun } = options;
+	if (/[\\/]_npx[\\/]/.test(cliPath)) {
+		throw new UserError("Install it first: npm install -g entraws");
+	}
+	const home = usablePath(options.home, RUNNABLE_HOME);
 	const before = readOptional(configFile);
 	if (before === undefined) {
 		throw new UserError(`${configFile} does not exist.`);

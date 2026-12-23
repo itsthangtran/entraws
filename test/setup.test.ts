@@ -19,6 +19,9 @@ import { after, test } from "node:test";
 import { UserError } from "../src/config.ts";
 import { type SetupOptions, setup, writeLauncher } from "../src/setup.ts";
 
+const WINDOWS = process.platform === "win32";
+const LAUNCHER = join(".entraws", "bin", WINDOWS ? "entraws.cmd" : "entraws");
+
 const homes: string[] = [];
 after(() => {
 	for (const home of homes) rmSync(home, { recursive: true, force: true });
@@ -29,8 +32,27 @@ const TEMPORARY =
 	"aws_access_key_id=ASIAFAKE\naws_secret_access_key=fake\naws_session_token=fake\n";
 const LONG_LIVED = "aws_access_key_id=AKIAFAKE\naws_secret_access_key=fake\n";
 
-function prepare(config: string, credentials?: string) {
-	const home = mkdtempSync(join(tmpdir(), "entraws-setup-"));
+function assertMode(path: string, mode: number) {
+	if (!WINDOWS) assert.equal(statSync(path).mode & 0o777, mode);
+}
+
+function setWritable(folder: string, writable: boolean) {
+	if (!WINDOWS) {
+		chmodSync(folder, writable ? 0o700 : 0o500);
+		return;
+	}
+	const rule = writable
+		? ["/remove:d", "*S-1-1-0"]
+		: ["/deny", "*S-1-1-0:(WD)"];
+	assert.equal(spawnSync("icacls", [folder, ...rule]).status, 0);
+}
+
+function prepare(
+	config: string,
+	credentials?: string,
+	prefix = "entraws-setup-",
+) {
+	const home = mkdtempSync(join(tmpdir(), prefix));
 	homes.push(home);
 	const options: SetupOptions = {
 		home,
@@ -50,7 +72,7 @@ function prepare(config: string, credentials?: string) {
 		config: () => readFileSync(options.configFile, "utf8"),
 		credentials: () => readFileSync(options.credentialsFile, "utf8"),
 		line: (name: string) =>
-			`credential_process = ${home}/.entraws/bin/entraws credentials --profile ${name}`,
+			`credential_process = ${join(home, LAUNCHER)} credentials --profile ${name}`,
 	};
 }
 
@@ -71,12 +93,12 @@ test("migrates profiles once and keeps everything else", () => {
 	assert.match(report, /^stage: now uses entraws; removed its temporary keys/m);
 	assert.match(report, /default still uses the keys in .*they win over/);
 	assert.doesNotMatch(report, /FAKE|fake/);
-	assert.equal(statSync(t.options.configFile).mode & 0o777, 0o640);
+	assertMode(t.options.configFile, 0o640);
 
 	const backup = `${t.options.configFile}.before-entraws`;
 	assert.ok(report.includes(backup));
 	assert.equal(readFileSync(backup, "utf8"), original);
-	assert.equal(statSync(backup).mode & 0o777, 0o600);
+	assertMode(backup, 0o600);
 	assert.ok(!existsSync(`${t.options.credentialsFile}.before-entraws`));
 
 	const again = setup(t.options).join("\n");
@@ -161,7 +183,7 @@ test("a rerun finishes after the credentials file could not be written", () => {
 	const credentialsFile = join(folder, "credentials");
 	writeFileSync(credentialsFile, `[a]\n${TEMPORARY}`);
 	const options = { ...t.options, credentialsFile };
-	chmodSync(folder, 0o500);
+	setWritable(folder, false);
 	try {
 		assert.throws(
 			() => setup(options),
@@ -169,7 +191,7 @@ test("a rerun finishes after the credentials file could not be written", () => {
 				error instanceof UserError && /setup again/.test(error.message),
 		);
 	} finally {
-		chmodSync(folder, 0o700);
+		setWritable(folder, true);
 	}
 	assert.deepEqual(readdirSync(folder), ["credentials"]);
 	setup(options);
@@ -196,19 +218,34 @@ test("refuses npx and a home path that AWS tools cannot run", () => {
 	}
 });
 
+test("a home path with a space works only through a short Windows name", () => {
+	const t = prepare(`[profile a]\n${AZURE}`, undefined, "entraws set up-");
+	if (!WINDOWS) {
+		assert.throws(() => setup(t.options), UserError);
+		return;
+	}
+	setup(t.options);
+	const command = /^credential_process = (\S+) credentials --profile a$/m.exec(
+		t.config(),
+	)?.[1];
+	assert.ok(command && existsSync(command));
+	assert.ok(existsSync(join(t.home, LAUNCHER)));
+});
+
 test("the launcher survives a removed Node and reports a removed CLI", () => {
 	const { home } = prepare("");
-	const cli = join(home, "it's cli.js");
-	const launcher = join(home, ".entraws", "bin", "entraws");
+	const cli = join(home, "it's 100% cli.js");
+	const launcher = join(home, LAUNCHER);
 	const run = (path = process.env.PATH) =>
-		spawnSync(launcher, ["a b", "c"], {
+		spawnSync(WINDOWS ? `"${launcher}" "a b" c` : `'${launcher}' 'a b' c`, {
 			encoding: "utf8",
 			env: { ...process.env, PATH: path },
+			shell: true,
 		});
 	writeFileSync(cli, "console.log(JSON.stringify(process.argv.slice(2)))");
 	writeLauncher(home, process.execPath, cli);
 	assert.equal(run().stdout, '["a b","c"]\n');
-	assert.equal(statSync(launcher).mode & 0o777, 0o755);
+	assertMode(launcher, 0o755);
 
 	writeLauncher(home, "/gone/node", cli);
 	assert.equal(run().stdout, '["a b","c"]\n');

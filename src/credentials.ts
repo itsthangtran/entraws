@@ -163,7 +163,7 @@ async function captureQuietlyFirst(
 	}
 	if (context.overSsh) {
 		throw new UserError(
-			`Sign-in needs a browser window. On this Mac's screen, run: entraws login --profile ${profile.name}`,
+			`Sign-in needs a browser window. On this computer's own screen, run: entraws login --profile ${profile.name}`,
 		);
 	}
 	return capture(profile, context, false);

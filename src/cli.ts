@@ -104,7 +104,7 @@ function startWorker(profile: Profile, afterFailureId: string): void {
 			"--profile",
 			profile.name,
 		],
-		{ detached: true, stdio: "ignore" },
+		{ detached: true, stdio: "ignore", windowsHide: true },
 	).unref();
 }
 

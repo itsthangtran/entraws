@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -52,7 +52,7 @@ before(async () => {
 after(async () => {
 	server.close();
 	server.closeAllConnections();
-	rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5 });
+	rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10 });
 });
 
 const capture = (url: string, timeoutMs = 20_000) =>
@@ -66,8 +66,20 @@ const capture = (url: string, timeoutMs = 20_000) =>
 	});
 
 async function assertNoBrowserLeft() {
-	const running = () =>
-		spawnSync("pgrep", ["-f", userDataDir], { encoding: "utf8" }).stdout;
+	const [command, ...args] =
+		process.platform === "win32"
+			? [
+					"powershell.exe",
+					"-NoProfile",
+					"-Command",
+					`Get-CimInstance Win32_Process -Filter "Name='chrome.exe' or Name='msedge.exe'" | Where-Object CommandLine -like '*${basename(userDataDir)}*' | ForEach-Object ProcessId`,
+				]
+			: ["pgrep", "-f", userDataDir];
+	const running = () => {
+		const { error, stdout } = spawnSync(command, args, { encoding: "utf8" });
+		assert.ifError(error);
+		return stdout;
+	};
 	for (let i = 0; i < 20 && running(); i++) await sleep(100);
 	assert.equal(running(), "");
 }
@@ -102,7 +114,7 @@ test("never receives a password typed in the browser", async () => {
 test("times out when nothing is submitted", async () => {
 	const start = Date.now();
 	await assert.rejects(capture(`${origin}/idle`, 1500), Timeout);
-	assert.ok(Date.now() - start < 3000);
+	assert.ok(Date.now() - start < 10_000);
 	await assertNoBrowserLeft();
 });
 

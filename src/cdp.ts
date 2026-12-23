@@ -37,11 +37,19 @@ export function connect(child: ChildProcess): Cdp {
 	let buffer = "";
 	let lastId = 0;
 	let ended = false;
+	let answered = false;
 
 	const end = (startError?: Error) => {
 		if (ended) return;
 		ended = true;
-		resolveClosed(startError);
+		resolveClosed(
+			startError ??
+				(answered
+					? undefined
+					: new Error(
+							"it closed before it answered. If your company manages it, the policy RemoteDebuggingAllowed may block entraws",
+						)),
+		);
 		for (const call of pending.values()) {
 			call.reject(new Error("The browser closed"));
 		}
@@ -63,6 +71,7 @@ export function connect(child: ChildProcess): Cdp {
 	output.on("data", (chunk: Buffer) => {
 		const parts = (buffer + decoder.write(chunk)).split("\0");
 		buffer = parts.pop() ?? "";
+		if (parts.length > 0) answered = true;
 		for (const part of parts) receive(part);
 	});
 	output.on("end", () => end());

@@ -1,13 +1,10 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { type Cdp, connect } from "./cdp.ts";
 import { UserError } from "./config.ts";
 
-const BROWSERS = [
-	"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-	"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-];
 const SAML_URLS = [
 	"https://signin.aws.amazon.com/saml",
 	"https://signin.aws.amazon.com.mcas.ms/saml",
@@ -44,13 +41,60 @@ interface PausedRequest {
 	request: { method: string; postData?: string };
 }
 
+function browserPaths(): string[] {
+	const { env, platform } = process;
+	if (platform === "darwin") {
+		return [
+			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+			"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+		];
+	}
+	if (platform === "win32") {
+		const roots = [
+			env.LOCALAPPDATA,
+			env.ProgramFiles,
+			env["ProgramFiles(x86)"],
+		].filter((root) => root !== undefined);
+		return [
+			"Google\\Chrome\\Application\\chrome.exe",
+			"Microsoft\\Edge\\Application\\msedge.exe",
+		].flatMap((path) => roots.map((root) => join(root, path)));
+	}
+	const folders = (env.PATH ?? "").split(delimiter).filter(Boolean);
+	return [
+		"/opt/google/chrome/chrome",
+		"/opt/microsoft/msedge/msedge",
+		...["chromium", "chromium-browser"].flatMap((name) =>
+			folders.map((folder) => join(folder, name)),
+		),
+	];
+}
+
+function hasScreen(): boolean {
+	const { env, platform } = process;
+	return platform !== "linux" || Boolean(env.DISPLAY || env.WAYLAND_DISPLAY);
+}
+
+function startBrowser(path: string, args: string[]): ChildProcess {
+	try {
+		return spawn(path, args, {
+			stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
+		});
+	} catch (error) {
+		// Windows throws here for a file that is not a program.
+		throw new UserError(
+			`Cannot start the browser: ${(error as Error).message}`,
+		);
+	}
+}
+
 export function findBrowser(): string {
 	const configured = process.env.ENTRAWS_BROWSER;
 	if (configured) {
 		if (existsSync(configured)) return configured;
 		throw new UserError(`ENTRAWS_BROWSER does not exist: ${configured}`);
 	}
-	const found = BROWSERS.find((path) => existsSync(path));
+	const found = browserPaths().find((path) => existsSync(path));
 	if (found) return found;
 	throw new UserError(
 		"Install Google Chrome or Microsoft Edge, or set ENTRAWS_BROWSER to a Chromium browser.",
@@ -58,21 +102,24 @@ export function findBrowser(): string {
 }
 
 export function launch(userDataDir: string, headless: boolean): Browser {
+	if (!headless && !hasScreen()) {
+		throw new UserError(
+			"Sign-in needs a browser window, and this session has no display. Run entraws login on the desktop.",
+		);
+	}
 	const path = findBrowser();
 	mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
-	const child = spawn(
-		path,
-		[
-			"--remote-debugging-pipe",
-			`--user-data-dir=${userDataDir}`,
-			"--no-first-run",
-			"--no-default-browser-check",
-			"--window-size=520,720",
-			...(headless ? ["--headless=new"] : []),
-			"about:blank",
-		],
-		{ stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
-	);
+	const child = startBrowser(path, [
+		"--remote-debugging-pipe",
+		`--user-data-dir=${userDataDir}`,
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--window-size=520,720",
+		...(headless ? ["--headless=new"] : []),
+		// Without this, Chrome started as administrator restarts itself and drops the pipe.
+		...(process.platform === "win32" ? ["--do-not-de-elevate"] : []),
+		"about:blank",
+	]);
 	const cdp = connect(child);
 
 	const stop = async () => {
