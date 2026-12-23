@@ -47,7 +47,7 @@ export function connect(child: ChildProcess): Cdp {
 				(answered
 					? undefined
 					: new Error(
-							"it closed before it answered. If your company manages it, the policy RemoteDebuggingAllowed may block entraws",
+							"it closed before it answered. The company policy RemoteDebuggingAllowed may block entraws, or the browser cannot use ~/.entraws/chrome",
 						)),
 		);
 		for (const call of pending.values()) {

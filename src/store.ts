@@ -1,15 +1,9 @@
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import {
-	mkdirSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { UserError } from "./config.ts";
+import { hasCode, writeAtomically } from "./files.ts";
 
 const SERVICE = "entraws";
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -98,6 +92,8 @@ const keychain: Store = {
 	},
 };
 
+const RESTRICTED = 3;
+
 function dpapiFile(account: string): string {
 	return join(homedir(), ".entraws", `${account}.dpapi`);
 }
@@ -107,14 +103,14 @@ async function dpapi(
 	base64: string,
 	timeoutMs: number,
 ): Promise<string> {
-	const script = `$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String([Console]::In.ReadToEnd()); [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::${method}($b,$null,'CurrentUser'))`;
+	const script = `if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { exit ${RESTRICTED} }; $ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String([Console]::In.ReadToEnd()); [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::${method}($b,$null,'CurrentUser'))`;
 	// PowerShell 7 puts its own modules in PSModulePath, and Windows PowerShell cannot load them.
 	const env = Object.fromEntries(
 		Object.entries(process.env).filter(
 			([name]) => !/^PSModulePath$/i.test(name),
 		),
 	);
-	const { code, stdout, stderr } = await run(
+	const { code, stdout } = await run(
 		join(
 			process.env.SystemRoot ?? "C:\\Windows",
 			"System32\\WindowsPowerShell\\v1.0\\powershell.exe",
@@ -128,7 +124,7 @@ async function dpapi(
 	if (code === TIMED_OUT) {
 		throw new UserError("Windows PowerShell did not answer in time.");
 	}
-	if (/ConstrainedLanguage|language mode/i.test(stderr)) {
+	if (code === RESTRICTED) {
 		throw new UserError(
 			"Company policy blocks the PowerShell features that entraws needs to encrypt the AWS keys.",
 		);
@@ -146,7 +142,7 @@ const dpapiFiles: Store = {
 		try {
 			encrypted = readFileSync(dpapiFile(account), "utf8");
 		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+			if (hasCode(error, "ENOENT")) return undefined;
 			throw error;
 		}
 		const base64 = await dpapi("Unprotect", encrypted, timeoutMs);
@@ -156,15 +152,8 @@ const dpapiFiles: Store = {
 		const base64 = Buffer.from(value).toString("base64");
 		const encrypted = await dpapi("Protect", base64, timeoutMs);
 		const path = dpapiFile(account);
-		const temporary = `${path}.${randomUUID()}`;
-		mkdirSync(join(homedir(), ".entraws"), { recursive: true, mode: 0o700 });
-		try {
-			writeFileSync(temporary, encrypted);
-			renameSync(temporary, path);
-		} catch (error) {
-			rmSync(temporary, { force: true });
-			throw error;
-		}
+		mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+		writeAtomically(path, encrypted, 0o600);
 	},
 };
 

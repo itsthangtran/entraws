@@ -61,12 +61,14 @@ function browserPaths(): string[] {
 		].flatMap((path) => roots.map((root) => join(root, path)));
 	}
 	const folders = (env.PATH ?? "").split(delimiter).filter(Boolean);
+	// Chromium from Snap cannot write to a hidden folder such as ~/.entraws.
+	const chromium = existsSync("/snap/bin/chromium")
+		? []
+		: ["chromium", "chromium-browser"];
 	return [
 		"/opt/google/chrome/chrome",
 		"/opt/microsoft/msedge/msedge",
-		...["chromium", "chromium-browser"].flatMap((name) =>
-			folders.map((folder) => join(folder, name)),
-		),
+		...chromium.flatMap((name) => folders.map((folder) => join(folder, name))),
 	];
 }
 

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-	chmodSync,
+import fs, {
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -13,8 +12,9 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { after, test } from "node:test";
 import { UserError } from "../src/config.ts";
 import { type SetupOptions, setup, writeLauncher } from "../src/setup.ts";
@@ -36,15 +36,18 @@ function assertMode(path: string, mode: number) {
 	if (!WINDOWS) assert.equal(statSync(path).mode & 0o777, mode);
 }
 
-function setWritable(folder: string, writable: boolean) {
-	if (!WINDOWS) {
-		chmodSync(folder, writable ? 0o700 : 0o500);
-		return;
-	}
-	const rule = writable
-		? ["/remove:d", "*S-1-1-0"]
-		: ["/deny", "*S-1-1-0:(WD)"];
-	assert.equal(spawnSync("icacls", [folder, ...rule]).status, 0);
+/** Fails every rename to a file with this name, the same way on every system. */
+function failRename(name: string): () => void {
+	const rename = fs.renameSync;
+	fs.renameSync = (from, to) => {
+		if (basename(String(to)) !== name) return rename(from, to);
+		throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+	};
+	syncBuiltinESMExports();
+	return () => {
+		fs.renameSync = rename;
+		syncBuiltinESMExports();
+	};
 }
 
 function prepare(
@@ -183,7 +186,7 @@ test("a rerun finishes after the credentials file could not be written", () => {
 	const credentialsFile = join(folder, "credentials");
 	writeFileSync(credentialsFile, `[a]\n${TEMPORARY}`);
 	const options = { ...t.options, credentialsFile };
-	setWritable(folder, false);
+	const restore = failRename("credentials");
 	try {
 		assert.throws(
 			() => setup(options),
@@ -191,7 +194,7 @@ test("a rerun finishes after the credentials file could not be written", () => {
 				error instanceof UserError && /setup again/.test(error.message),
 		);
 	} finally {
-		setWritable(folder, true);
+		restore();
 	}
 	assert.deepEqual(readdirSync(folder), ["credentials"]);
 	setup(options);
