@@ -3,6 +3,7 @@ import { createInterface } from "node:readline";
 import { readProfile } from "../../src/config.ts";
 import { encodeKeys, fingerprint } from "../../src/credentials.ts";
 import { chooseRole, parseRoles } from "../../src/saml.ts";
+import { getSecret, setSecret } from "../../src/store.ts";
 
 const operations: Record<string, (...args: never[]) => unknown> = {
 	readProfile: (name: string, file: string) =>
@@ -11,6 +12,8 @@ const operations: Record<string, (...args: never[]) => unknown> = {
 	encodeKeys,
 	parseRoles,
 	chooseRole,
+	getSecret,
+	setSecret,
 };
 
 for await (const line of createInterface({ input: process.stdin })) {

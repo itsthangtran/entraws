@@ -44,22 +44,32 @@ func LoginURL(tenantID, appIDURI, id string, now time.Time) (string, error) {
 	return "https://login.microsoftonline.com/" + tenantID + "/saml2?SAMLRequest=" + request, nil
 }
 
-// DecodeBase64 accepts line breaks, spaces and missing padding.
-func DecodeBase64(text string) ([]byte, error) {
-	compact := strings.TrimRight(strings.Join(strings.Fields(text), ""), "=")
-	return base64.RawStdEncoding.DecodeString(compact)
+// DecodeBase64 is as tolerant as a browser form needs: it accepts the URL-safe
+// alphabet, skips line breaks and other characters, and needs no padding.
+func DecodeBase64(text string) []byte {
+	text, _, _ = strings.Cut(text, "=")
+	compact := strings.Map(func(r rune) rune {
+		switch {
+		case r == '-':
+			return '+'
+		case r == '_':
+			return '/'
+		case r == '+', r == '/', '0' <= r && r <= '9', 'A' <= r && r <= 'Z', 'a' <= r && r <= 'z':
+			return r
+		}
+		return -1
+	}, text)
+	// The only possible error is a cut last byte. The bytes before it are good.
+	decoded, _ := base64.RawStdEncoding.DecodeString(compact)
+	return decoded
 }
 
 // ParseRoles returns the roles it can read. A broken response has none.
 func ParseRoles(samlResponse string) []Role {
-	document, err := DecodeBase64(samlResponse)
-	if err != nil {
-		return nil
-	}
 	var roles []Role
 	var value strings.Builder
 	inRoles, inValue := false, false
-	decoder := xml.NewDecoder(bytes.NewReader(document))
+	decoder := xml.NewDecoder(bytes.NewReader(DecodeBase64(samlResponse)))
 	for {
 		token, err := decoder.Token()
 		if err != nil {

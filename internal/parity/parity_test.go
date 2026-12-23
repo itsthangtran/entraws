@@ -229,6 +229,18 @@ func TestRoles(t *testing.T) {
 			compare(t, canonical(t, toRolesJSON(saml.ParseRoles(encoded))), node.ask(t, "parseRoles", encoded))
 		})
 	}
+	encoded := base64.StdEncoding.EncodeToString([]byte(`<Attribute Name="` + attribute + `"><AttributeValue>` + dev + `,` + provider + "</AttributeValue></Attribute><p>\u00ff\u00fe\u00bf?>~</p>"))
+	for title, damaged := range map[string]string{
+		"URL-safe":               strings.NewReplacer("+", "-", "/", "_").Replace(encoded),
+		"stray characters":       encoded[:40] + "!*\r\n \t" + encoded[40:],
+		"escaped padding":        strings.TrimRight(encoded, "=") + "%3D",
+		"cut":                    encoded[:len(encoded)-3],
+		"text after the padding": encoded + "=AAAA",
+	} {
+		t.Run(title, func(t *testing.T) {
+			compare(t, canonical(t, toRolesJSON(saml.ParseRoles(damaged))), node.ask(t, "parseRoles", damaged))
+		})
+	}
 	devRole, opsRole := saml.Role{RoleARN: dev, PrincipalARN: provider}, saml.Role{RoleARN: ops, PrincipalARN: provider}
 	for _, c := range []struct {
 		title      string
