@@ -143,11 +143,12 @@ async function main(): Promise<number> {
 		process.stdout.write(`${version()}\n`);
 		return 0;
 	}
-	const [command] = positionals;
+	const [command, extra] = positionals;
 	if (values.help || command === undefined) {
 		process.stdout.write(USAGE);
 		return 0;
 	}
+	if (extra !== undefined) return usageError(`Unexpected argument: ${extra}`);
 	const profile = () =>
 		readProfile(
 			values.profile ?? (process.env.AWS_PROFILE || "default"),
