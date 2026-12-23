@@ -54,7 +54,7 @@ aws sts get-caller-identity --profile work
 - **First time:** a browser window opens. Sign in, and answer **Yes** to "Stay signed in?". Without that, a window opens each time the keys expire.
 - **After that:** when an AWS command finds the keys missing or close to expiry, entraws renews them with the saved browser session, without a window. A window opens only when Microsoft wants you to sign in again. Your company decides how often that is; some require it every 12 hours. If a renewal fails, your command still gets the old keys until they expire.
 - **The 50-second rule:** some AWS tools stop waiting after a minute, so entraws stops after 50 seconds. The window stays open for 5 minutes. Finish signing in, then run your command again.
-- **If you close the window, or leave it for 5 minutes,** entraws does not open another one for 10 minutes. To sign in sooner, run `entraws login --profile work`.
+- **If you close the window, leave it for 5 minutes, or the browser does not start,** entraws does not open another one for 10 minutes. To sign in sooner, run `entraws login --profile work`.
 
 For a tool that reads only environment variables:
 
