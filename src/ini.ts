@@ -1,7 +1,6 @@
 type ConfigLine =
 	{ header: string } | { header?: undefined; key: string; value: string };
 
-/** Returns nothing for blank lines, comments and indented lines. */
 export function parseLine(line: string): ConfigLine | undefined {
 	if (/^(\s|[#;]|$)/.test(line)) return undefined;
 	if (line.startsWith("[")) {

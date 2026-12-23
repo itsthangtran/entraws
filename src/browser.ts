@@ -24,7 +24,6 @@ export class Cancelled extends UserError {
 export interface SamlWait {
 	url: string;
 	requestId: string;
-	/** Counted from the moment the browser is ready. */
 	timeoutMs: number;
 }
 

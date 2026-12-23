@@ -44,7 +44,6 @@ after(() => {
 	server.closeAllConnections();
 });
 
-/** Sends the STS request to `target` and records the URL it was meant for. */
 function redirect(t: TestContext, target = origin): string[] {
 	const requested: string[] = [];
 	t.mock.method(

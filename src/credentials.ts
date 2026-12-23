@@ -21,7 +21,7 @@ const DEADLINE_MS = 50_000;
 const POLL_MS = 500;
 const MIN_SECURITY_MS = 1000;
 const SECURITY_MS = 10_000;
-// The first Windows PowerShell start can take over 10 s. Elsewhere, report a locked Keychain early.
+// PowerShell starts slowly. Elsewhere, report a locked Keychain early.
 const FIRST_SECURITY_MS = process.platform === "win32" ? 30_000 : SECURITY_MS;
 const COOLDOWN_MS = 10 * 60_000;
 const MIN_REMAINING_MS = 15 * 60_000;

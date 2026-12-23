@@ -35,7 +35,6 @@ function assertMode(path: string, mode: number) {
 	if (!WINDOWS) assert.equal(statSync(path).mode & 0o777, mode);
 }
 
-/** Fails every rename to a file with this name, the same way on every system. */
 function failRename(name: string): () => void {
 	const rename = fs.renameSync;
 	fs.renameSync = (from, to) => {
