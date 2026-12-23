@@ -43,12 +43,76 @@ jobs:
       - name: No runtime dependencies
         run: test -z "$(npm ls --omit=dev --parseable | tail -n +2)"
 
+  go:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: go vet ./...
+      - run: go build ./...
+      - if: runner.os != 'Linux'
+        run: go test ./... && go test -tags parity ./internal/parity
+      - name: go test with an unlocked keyring
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libsecret-tools gnome-keyring dbus-x11
+          dbus-run-session -- bash -c 'printf test | gnome-keyring-daemon --unlock --components=secrets && go test ./... && go test -tags parity ./internal/parity'
+
+  go-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        goos: [darwin, linux, windows]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        env:
+          GOOS: ${{ matrix.goos }}
+        with:
+          version: v2.16.0
+      - name: Only golang.org/x/sys, and only on Windows
+        run: |
+          modules=$(go list -m -f '{{if not .Main}}{{.Path}}{{end}}' all | sed '/^$/d')
+          test -z "$modules" || test "$modules" = golang.org/x/sys
+          for os in darwin linux; do
+            for arch in amd64 arm64; do
+              used=$(GOOS=$os GOARCH=$arch go list -deps -f '{{with .Module}}{{.Path}}{{end}}' ./...)
+              if grep -qx golang.org/x/sys <<<"$used"; then
+                echo "$os/$arch uses golang.org/x/sys"
+                exit 1
+              fi
+            done
+          done
+
   # The one check that main requires, so the matrix can change without editing the ruleset.
   ci-ok:
     if: always()
-    needs: test
+    needs: [test, go, go-lint]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - run: test "${{ needs.test.result }}" = success
+      - run: test "${{ needs.test.result }} ${{ needs.go.result }} ${{ needs.go-lint.result }}" = "success success success"
