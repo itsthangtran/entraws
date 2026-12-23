@@ -59,7 +59,8 @@ func startOracle(t *testing.T) *oracle {
 // ask returns the canonical JSON of the answer, or the error text.
 func (o *oracle) ask(t *testing.T, operation string, args ...any) string {
 	t.Helper()
-	request, err := json.Marshal(map[string]any{"operation": operation, "args": args})
+	// From Node 24 on, readline also ends a line at U+2028.
+	request, err := json.Marshal(map[string]any{"operation": operation, "args": args}, jsontext.EscapeForJS(true))
 	if err != nil {
 		t.Fatal(err)
 	}
