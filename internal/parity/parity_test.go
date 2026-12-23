@@ -18,6 +18,7 @@ import (
 	"github.com/itsthangtran/entraws/internal/awsconfig"
 	"github.com/itsthangtran/entraws/internal/saml"
 	"github.com/itsthangtran/entraws/internal/signin"
+	"github.com/itsthangtran/entraws/internal/sts"
 )
 
 const (
@@ -209,9 +210,9 @@ func TestEncodedKeys(t *testing.T) {
 	want := startOracle(t).ask(t, "encodeKeys", map[string]string{
 		"accessKeyId": "id", "secretAccessKey": "a+b/=", "sessionToken": "tok", "expiration": "2026-01-02T03:04:05.000Z", "fingerprint": "f",
 	})
-	compare(t, canonical(t, signin.EncodeKeys(signin.Keys{
-		AccessKeyID: "id", SecretAccessKey: "a+b/=", SessionToken: "tok", Expiration: "2026-01-02T03:04:05.000Z", Fingerprint: "f",
-	})), want)
+	compare(t, canonical(t, signin.EncodeKeys(signin.Keys{Credentials: sts.Credentials{
+		AccessKeyID: "id", SecretAccessKey: "a+b/=", SessionToken: "tok", Expiration: "2026-01-02T03:04:05.000Z",
+	}, Fingerprint: "f"})), want)
 }
 
 func TestRoles(t *testing.T) {

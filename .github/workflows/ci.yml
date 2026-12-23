@@ -65,14 +65,17 @@ jobs:
           node-version: 24
       - run: go vet ./...
       - run: go build ./...
-      - if: runner.os != 'Linux'
+      - if: runner.os == 'macOS'
+        run: go test -race ./... && go test -tags parity ./internal/parity
+      # The race detector needs a C compiler.
+      - if: runner.os == 'Windows'
         run: go test ./... && go test -tags parity ./internal/parity
       - name: go test with an unlocked keyring
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libsecret-tools gnome-keyring dbus-x11
-          dbus-run-session -- bash -c 'printf test | gnome-keyring-daemon --unlock --components=secrets && go test ./... && go test -tags parity ./internal/parity'
+          dbus-run-session -- bash -c 'printf test | gnome-keyring-daemon --unlock --components=secrets && go test -race ./... && go test -tags parity ./internal/parity'
 
   go-lint:
     runs-on: ubuntu-latest

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/itsthangtran/entraws/internal/awsconfig"
+	"github.com/itsthangtran/entraws/internal/sts"
 )
 
 const (
@@ -19,11 +20,8 @@ const (
 
 // Keys are the AWS keys of one profile, as entraws stores them.
 type Keys struct {
-	AccessKeyID     string
-	SecretAccessKey string
-	SessionToken    string
-	Expiration      string
-	Fingerprint     string
+	sts.Credentials
+	Fingerprint string
 }
 
 // Fingerprint changes with every setting that changes which keys AWS returns.
@@ -51,7 +49,9 @@ func decodeKeys(value string) (Keys, bool) {
 			return Keys{}, false
 		}
 	}
-	return Keys{parts[0], parts[1], parts[2], parts[3], parts[4]}, true
+	return Keys{sts.Credentials{
+		AccessKeyID: parts[0], SecretAccessKey: parts[1], SessionToken: parts[2], Expiration: parts[3],
+	}, parts[4]}, true
 }
 
 func (k Keys) lastsLongerThan(needed time.Duration, profile awsconfig.Profile, now time.Time) bool {
