@@ -7,7 +7,7 @@
 	},
 	"files": {
 		"ignoreUnknown": false,
-		"includes": ["**", "!out"]
+		"includes": ["**", "!out", "!.claude"]
 	},
 	"formatter": {
 		"enabled": true,
