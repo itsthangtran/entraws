@@ -20,6 +20,8 @@ const DEADLINE_MS = 50_000;
 const POLL_MS = 500;
 const MIN_SECURITY_MS = 1000;
 const SECURITY_MS = 10_000;
+// The first Windows PowerShell start can take over 10 s. Elsewhere, report a locked Keychain early.
+const FIRST_SECURITY_MS = process.platform === "win32" ? 30_000 : SECURITY_MS;
 const COOLDOWN_MS = 10 * 60_000;
 const MIN_REMAINING_MS = 15 * 60_000;
 const MIN_USABLE_MS = 60_000;
@@ -191,7 +193,11 @@ export async function renew(
 	const { dir, signal } = context;
 	try {
 		return await withLock(dir, signal, async () => {
-			const keys = await readKeys(profile, context.getSecret);
+			const keys = await readKeys(
+				profile,
+				context.getSecret,
+				FIRST_SECURITY_MS,
+			);
 			if (keys && isFresh(keys, profile, Date.now())) return 0;
 			const failure = readFailure(dir, profile.name);
 			if (failure && failure.id !== afterFailureId) return 1;
@@ -226,14 +232,14 @@ export async function credentials(
 	context: CredentialsContext,
 ): Promise<string> {
 	const deadline = Date.now() + (context.deadlineMs ?? DEADLINE_MS);
-	const read = () =>
+	const read = (limit = SECURITY_MS) =>
 		readKeys(
 			profile,
 			context.getSecret,
-			Math.max(MIN_SECURITY_MS, Math.min(SECURITY_MS, deadline - Date.now())),
+			Math.max(MIN_SECURITY_MS, Math.min(limit, deadline - Date.now())),
 		);
 
-	const stored = await read();
+	const stored = await read(FIRST_SECURITY_MS);
 	if (stored && isFresh(stored, profile, Date.now())) {
 		return toProcessJson(stored);
 	}
