@@ -1,0 +1,30 @@
+{
+	"name": "entraws",
+	"version": "1.1.0",
+	"description": "Sign in to AWS through Microsoft Entra ID in your own browser",
+	"license": "MIT",
+	"type": "module",
+	"bin": {
+		"entraws": "out/cli.js"
+	},
+	"files": [
+		"out",
+		"bin"
+	],
+	"os": [
+		"darwin",
+		"linux",
+		"win32"
+	],
+	"cpu": [
+		"x64",
+		"arm64"
+	],
+	"engines": {
+		"node": ">=22"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/itsthangtran/entraws.git"
+	}
+}

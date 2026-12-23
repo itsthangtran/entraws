@@ -1,0 +1,80 @@
+name: GitHub Release
+
+# npm trusts only release.yml, so nothing here can publish to npm.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Build
+        run: |
+          # Everything here gets an attestation, so a rehearsal must not look like a release.
+          version=0.0.0-rehearsal
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            version=${GITHUB_REF_NAME#v}
+          fi
+          scripts/build.sh "$version"
+          mkdir release
+          for folder in dist/*; do
+            target=$(basename "$folder")
+            cp README.md LICENSE "$folder"
+            name=entraws-$version-${target/win32/windows}
+            if [ -e "$folder/entraws.exe" ]; then
+              (cd "$folder" && zip -qX "../../release/$name.zip" entraws.exe README.md LICENSE)
+            else
+              COPYFILE_DISABLE=1 tar -czf "release/$name.tar.gz" -C "$folder" entraws README.md LICENSE
+            fi
+          done
+          # The release skill compares the binaries with those in the npm package.
+          (cd release && shasum -a 256 -- *) > SHA256SUMS
+          (cd dist && shasum -a 256 -- */entraws*) >> SHA256SUMS
+          mv SHA256SUMS release
+          cat release/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  # Only this job can write to the repository, so it runs no code from it.
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: entraws-*
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --notes "" entraws-* SHA256SUMS
+          else
+            gh release create "rehearsal-$GITHUB_RUN_ID" --draft --title "Rehearsal, delete me" --notes "" entraws-* SHA256SUMS
+          fi

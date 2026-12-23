@@ -1,6 +1,6 @@
 version: "2"
 run:
-  build-tags: [parity]
+  build-tags: [parity, rehearsal]
 linters:
   enable:
     - bodyclose
