@@ -64,6 +64,10 @@ eval "$(aws configure export-credentials --profile work --format env)"
 
 To use another Chromium browser, set `ENTRAWS_BROWSER` to the full path of its program.
 
+### Company networks
+
+To reach AWS through a proxy, set `HTTPS_PROXY` to its full address, such as `http://proxy.example.com:8080`, and `NO_PROXY` for hosts that skip it. Percent-encode special characters in the proxy user name and password, for example `%23` for `#`. Both variables need Node.js 22.21 or later in version 22, or 24.5 or later. Older versions ignore them, and so does every version when the address has no `http://` or `https://`. entraws trusts the certificate authorities (CAs) that your system trusts, so a company CA works; set `NODE_USE_SYSTEM_CA=0` to turn that off. The browser uses its own proxy settings.
+
 ### AWS over SSH on a Mac
 
 macOS locks the Keychain for SSH sessions. Unlock it first:
@@ -112,6 +116,7 @@ If you need GovCloud or China, use az2aws. If you prefer a single binary with no
 - `~/.entraws/chrome` holds a signed-in browser session. Anyone who can use your account on this computer can use it. On macOS and Linux, entraws creates it readable by you only.
 - entraws talks to the browser through a private pipe, not a network port. It asks the browser only for its list of pages and for requests to the AWS sign-in address (`signin.aws.amazon.com`, or `signin.aws.amazon.com.mcas.ms` when your company uses Microsoft Defender for Cloud Apps), and a test checks that a typed password never reaches entraws.
 - It accepts only a SAML response to the request it made itself.
+- A company proxy that inspects TLS, with a CA that your system trusts, can read the SAML response and the AWS keys.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
@@ -121,6 +126,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - Windows and Linux are experimental. WSL and servers without a keyring are not supported.
 - Commercial AWS regions only, not GovCloud or China.
 - Microsoft Entra ID only.
+- Proxies need Node.js 22.21 or later in version 22, or 24.5 or later. If the proxy address starts with `https://` and uses a company CA, also set `NODE_USE_SYSTEM_CA=1`.
 
 ## Uninstall
 

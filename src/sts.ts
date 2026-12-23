@@ -1,3 +1,7 @@
+import https from "node:https";
+import type { Duplex } from "node:stream";
+import { text } from "node:stream/consumers";
+import tls from "node:tls";
 import { type Profile, UserError } from "./config.ts";
 import type { Role } from "./saml.ts";
 
@@ -22,20 +26,95 @@ interface StsReply {
 	};
 }
 
-async function post(host: string, form: URLSearchParams): Promise<StsReply> {
-	let response: Response;
-	try {
-		response = await fetch(`https://${host}/`, {
+const TIMEOUT_MS = 15_000;
+
+interface HttpReply {
+	status: number;
+	text: string;
+}
+
+async function send(host: string, body: string): Promise<HttpReply> {
+	// @types/node 22 does not list proxyEnv.
+	const options: https.AgentOptions & { proxyEnv: NodeJS.ProcessEnv } = {
+		proxyEnv: process.env,
+	};
+	const agent = new https.Agent(options);
+	// Behind a proxy, destroying the request leaves a socket that still waits for the tunnel.
+	let socket: Duplex | null | undefined;
+	const connect = agent.createConnection.bind(agent);
+	agent.createConnection = (...args) => {
+		socket = connect(...args);
+		return socket;
+	};
+	const ca =
+		process.env.NODE_USE_SYSTEM_CA === "0"
+			? undefined
+			: [
+					...tls.getCACertificates("default"),
+					...tls.getCACertificates("system"),
+				];
+	const { promise, resolve, reject } = Promise.withResolvers<HttpReply>();
+	const request = https.request(
+		`https://${host}/`,
+		{
 			method: "POST",
-			headers: { Accept: "application/json" },
-			body: form,
-			signal: AbortSignal.timeout(15000),
-		});
-	} catch {
-		throw new UserError(`Cannot reach ${host}. Check your network or VPN.`);
+			agent,
+			ca,
+			headers: {
+				Accept: "application/json",
+				"Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+				"Content-Length": Buffer.byteLength(body),
+			},
+		},
+		(response) => {
+			text(response).then(
+				(data) => resolve({ status: response.statusCode ?? 0, text: data }),
+				reject,
+			);
+		},
+	);
+	const timer = setTimeout(() => {
+		reject(new Error(`no answer within ${TIMEOUT_MS / 1000} seconds`));
+		request.destroy();
+	}, TIMEOUT_MS);
+	request.on("error", reject);
+	request.end(body);
+	try {
+		return await promise;
+	} finally {
+		clearTimeout(timer);
+		socket?.destroy();
+	}
+}
+
+function cause(error: unknown): string {
+	const { message, code, name } = error as NodeJS.ErrnoException;
+	// Node's own messages for proxy errors can quote the proxy password.
+	if (code === "ERR_PROXY_TUNNEL") {
+		const status = /HTTP\/1\.[01] (\d{3})[^\r\n]*$/.exec(message)?.[1];
+		return `the proxy refused the connection${status ? ` with HTTP ${status}` : ""}`;
+	}
+	if (
+		code === "ERR_PROXY_INVALID_CONFIG" ||
+		code === "ERR_INVALID_URL" ||
+		error instanceof URIError
+	) {
+		return "the proxy address is not valid";
+	}
+	return message.trim() || code || name;
+}
+
+async function post(host: string, form: URLSearchParams): Promise<StsReply> {
+	let response: HttpReply;
+	try {
+		response = await send(host, form.toString());
+	} catch (error) {
+		throw new UserError(
+			`Cannot reach ${host}: ${cause(error)}. Check your network or VPN.`,
+		);
 	}
 	try {
-		return (await response.json()) as StsReply;
+		return JSON.parse(response.text) as StsReply;
 	} catch {
 		throw new UserError(`${host} answered HTTP ${response.status}.`);
 	}
