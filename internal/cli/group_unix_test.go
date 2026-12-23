@@ -86,7 +86,16 @@ func TestInterruptOfALiveSignInClosesTheBrowserAndRecordsNothing(t *testing.T) {
 		if code := cmd.ProcessState.ExitCode(); code != 130 || stderr.String() != "" {
 			t.Fatalf("%s: exit code %d, %s", signal, code, stderr.String())
 		}
-		if left, _ := exec.Command("pgrep", "-f", h.dir+"/.entraws/chrome").Output(); len(left) > 0 {
+		// The helpers of the browser end a moment after it.
+		running := func() string {
+			out, _ := exec.Command("pgrep", "-fl", h.dir+"/.entraws/chrome").Output()
+			return string(out)
+		}
+		left := running()
+		for deadline := time.Now().Add(5 * time.Second); left != "" && time.Now().Before(deadline); left = running() {
+			time.Sleep(100 * time.Millisecond)
+		}
+		if left != "" {
 			t.Fatalf("%s: browser processes are left: %s", signal, left)
 		}
 		if files, err := filepath.Glob(filepath.Join(h.dir, ".entraws", "failure-*")); err != nil || len(files) > 0 {
