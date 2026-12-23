@@ -6,8 +6,8 @@ import { UserError } from "./errors.ts";
 import { hasCode, writeAtomically } from "./files.ts";
 
 const SERVICE = "entraws";
-// The first Windows PowerShell start can take more than 10 seconds.
-const DEFAULT_TIMEOUT_MS = 30_000;
+// The first Windows PowerShell start can take more than 30 seconds on a busy machine.
+const DEFAULT_TIMEOUT_MS = 60_000;
 
 interface Result {
 	code: number | string;
@@ -231,8 +231,9 @@ export async function setSecret(
 	if (!/^[A-Za-z0-9+/=:._|-]+$/.test(value)) {
 		throw new UserError("The AWS keys contain an unexpected character.");
 	}
+	const deadline = Date.now() + timeoutMs;
 	await store().set(account, value, timeoutMs);
-	if ((await getSecret(account, timeoutMs)) !== value) {
+	if ((await getSecret(account, deadline - Date.now())) !== value) {
 		throw new UserError("Cannot save the AWS keys.");
 	}
 }
