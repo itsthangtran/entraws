@@ -119,7 +119,6 @@ test("times out when nothing is submitted", async () => {
 	await assertNoBrowserLeft();
 });
 
-/** A browser that answers its first command only when `ready` resolves. */
 function slowBrowser(ready: Promise<void>, onNavigate: () => CdpEvent[]): Cdp {
 	let emit: (event: CdpEvent) => void = () => {};
 	return {
