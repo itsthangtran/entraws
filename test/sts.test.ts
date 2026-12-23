@@ -15,11 +15,14 @@ const role = {
 const assertion = "PHNhbWw+a+b/c=";
 
 let answer = { status: 200, body: "" };
-let received: { method?: string; accept?: string; body: string } | undefined;
+let received:
+	| { method?: string; accept?: string; type?: string; body: string }
+	| undefined;
 const server = createServer(async (request, reply) => {
 	received = {
 		method: request.method,
 		accept: request.headers.accept,
+		type: request.headers["content-type"],
 		body: await text(request),
 	};
 	reply.statusCode = answer.status;
@@ -89,6 +92,7 @@ test("posts the form to the regional STS host", async (t) => {
 	assert.deepEqual(requested, ["https://sts.eu-west-1.amazonaws.com/"]);
 	assert.equal(received?.method, "POST");
 	assert.equal(received.accept, "application/json");
+	assert.match(received.type ?? "", /^application\/x-www-form-urlencoded\b/);
 	assert.deepEqual(Object.fromEntries(new URLSearchParams(received.body)), {
 		Action: "AssumeRoleWithSAML",
 		Version: "2011-06-15",

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
-	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
@@ -16,9 +15,8 @@ import { fileURLToPath } from "node:url";
 
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 const home = mkdtempSync(join(tmpdir(), "entraws-cli-"));
-const configFile = join(home, ".aws", "config");
-const credentialsFile = join(home, ".aws", "credentials");
-mkdirSync(join(home, ".aws"));
+const configFile = join(home, "my-config");
+const credentialsFile = join(home, "my-credentials");
 writeFileSync(configFile, "");
 
 after(() => rmSync(home, { recursive: true, force: true, maxRetries: 10 }));
@@ -84,7 +82,13 @@ test("reports a missing profile in one line", () => {
 	);
 });
 
-test("takes the profile from --profile, then AWS_PROFILE", () => {
+test("accepts the options of the background worker", () => {
+	const worker = ["login", "--auto", "--after", "none", "--profile", "absent"];
+	assert.deepEqual(run(worker), missing("absent"));
+});
+
+test("takes the profile from --profile, then AWS_PROFILE, then default", () => {
+	assert.deepEqual(run(["credentials"]), missing("default"));
 	assert.deepEqual(run(["credentials"], "from-env"), missing("from-env"));
 	assert.deepEqual(
 		run(["credentials", "--profile", "from-option"], "from-env"),
