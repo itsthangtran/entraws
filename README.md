@@ -4,13 +4,19 @@ Sign in to AWS through Microsoft Entra ID (Azure AD) in your own browser, and le
 
 - **It never sees your password or MFA code.** You type them into the real Microsoft page, in the Chrome or Edge you already have. entraws only receives the SAML response that Microsoft sends to AWS, and exchanges it for temporary keys.
 - **It has no dependencies.** The npm package contains only its own code, so there is no other package to trust.
-- **It keeps the AWS keys out of plain files.** They go into the macOS Keychain instead of `~/.aws/credentials`.
+- **It keeps the AWS keys out of plain files.** They go into the macOS Keychain, the Linux keyring, or a file that Windows encrypts for your account, instead of `~/.aws/credentials`.
 
 It reads the same `azure_*` settings as [aws-azure-login](https://github.com/aws-azure-login/aws-azure-login), so switching takes one command.
 
 ## Install
 
-You need macOS, Node.js 22.18 or later, and Google Chrome or Microsoft Edge.
+You need Node.js 22.18 or later, Google Chrome or Microsoft Edge, and one of:
+
+- **macOS**
+- **Windows** (experimental)
+- **Linux with a desktop** (experimental): also `secret-tool`, in the package `libsecret-tools` on Debian and Ubuntu, and an unlocked keyring such as GNOME Keyring. Chromium works too, but not from Snap.
+
+Experimental means that the tests pass there, but nobody has confirmed a real sign-in yet. WSL and servers without a keyring are not supported.
 
 ```sh
 npm install -g entraws
@@ -87,23 +93,23 @@ Install entraws and run `entraws setup`. Your settings stay in `~/.aws/config`:
 
 Facts about the other tools come from their READMEs and npm pages on 2026-12-23: [aws-azure-login](https://github.com/aws-azure-login/aws-azure-login), [az2aws](https://github.com/kuma0128/az2aws), [awzars](https://github.com/moyataka/awzars).
 
-|                                                      | entraws             | aws-azure-login                             | az2aws                                                          | awzars                        |
-| ---------------------------------------------------- | ------------------- | ------------------------------------------- | --------------------------------------------------------------- | ----------------------------- |
-| Where you type the password                          | Microsoft's page    | Terminal, or Microsoft's page in `gui` mode | Terminal, or the browser in `gui` mode                          | Microsoft's page              |
-| Where the AWS keys are kept                          | macOS Keychain      | `~/.aws/credentials`                        | `~/.aws/credentials`, or a cache file with `credential_process` | OS keyring                    |
-| Works as `credential_process`                        | Yes                 | Not documented                              | Yes                                                             | Yes                           |
-| Opens a sign-in window when an AWS command needs one | Yes                 | No                                          | Not by default, it asks you to run a command                    | Only with `headless = false`  |
-| Browser                                              | Your Chrome or Edge | Its own Chromium                            | Your Chrome, Edge or Chromium                                   | Your Chrome, Chromium or Edge |
-| Direct runtime dependencies                          | 0                   | 13 npm packages                             | 8 npm packages, with Puppeteer bundled                          | One Rust binary               |
-| Platforms                                            | macOS               | Windows, macOS, Linux, Docker, Snap         | Windows, macOS, Linux, Docker                                   | macOS on Apple Silicon, Linux |
-| GovCloud and China                                   | No                  | Yes                                         | Yes                                                             | No                            |
+|                                                      | entraws                                 | aws-azure-login                             | az2aws                                                          | awzars                        |
+| ---------------------------------------------------- | --------------------------------------- | ------------------------------------------- | --------------------------------------------------------------- | ----------------------------- |
+| Where you type the password                          | Microsoft's page                        | Terminal, or Microsoft's page in `gui` mode | Terminal, or the browser in `gui` mode                          | Microsoft's page              |
+| Where the AWS keys are kept                          | Keychain, keyring, or encrypted file    | `~/.aws/credentials`                        | `~/.aws/credentials`, or a cache file with `credential_process` | OS keyring                    |
+| Works as `credential_process`                        | Yes                                     | Not documented                              | Yes                                                             | Yes                           |
+| Opens a sign-in window when an AWS command needs one | Yes                                     | No                                          | Not by default, it asks you to run a command                    | Only with `headless = false`  |
+| Browser                                              | Your Chrome or Edge                     | Its own Chromium                            | Your Chrome, Edge or Chromium                                   | Your Chrome, Chromium or Edge |
+| Direct runtime dependencies                          | 0                                       | 13 npm packages                             | 8 npm packages, with Puppeteer bundled                          | One Rust binary               |
+| Platforms                                            | macOS; Windows and Linux (experimental) | Windows, macOS, Linux, Docker, Snap         | Windows, macOS, Linux, Docker                                   | macOS on Apple Silicon, Linux |
+| GovCloud and China                                   | No                                      | Yes                                         | Yes                                                             | No                            |
 
-If you need Windows, GovCloud or China, use az2aws. If you prefer a single binary with no Node.js, or need Linux, look at awzars.
+If you need GovCloud or China, use az2aws. If you prefer a single binary with no Node.js, look at awzars.
 
 ## Security
 
-- The Keychain keeps keys out of plain files. A program running as you can still ask macOS for them.
-- `~/.entraws/chrome` holds a signed-in browser session. Anyone who can use your account on this Mac can use it. entraws creates it readable by you only.
+- The Keychain, the keyring and Windows encryption keep keys out of plain files. A program running as you can still read them.
+- `~/.entraws/chrome` holds a signed-in browser session. Anyone who can use your account on this computer can use it. On macOS and Linux, entraws creates it readable by you only.
 - entraws talks to the browser through a private pipe, not a network port. It asks the browser only for its list of pages and for requests to the AWS sign-in address, and a test checks that a typed password never reaches entraws.
 - It accepts only a SAML response to the request it made itself.
 
@@ -112,20 +118,23 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 ## Limits
 
 - The first sign-in needs a screen.
-- macOS only for now.
+- Windows and Linux are experimental. WSL and servers without a keyring are not supported.
 - Commercial AWS regions only, not GovCloud or China.
 - Microsoft Entra ID only.
 
 ## Uninstall
 
 1. In `~/.aws/config`, delete the `credential_process` lines that contain `.entraws/bin/entraws`. Do not restore the `.before-entraws` backup: it may be older than your other changes.
-2. Remove the stored keys, the browser session and the package:
+2. Remove the stored keys. On Windows they are in `.entraws`, which the next step deletes.
 
 ```sh
+# macOS
 while security delete-generic-password -s entraws >/dev/null 2>&1; do :; done
-rm -rf ~/.entraws
-npm uninstall -g entraws
+# Linux
+secret-tool clear service entraws
 ```
+
+3. Delete the `.entraws` folder in your home folder, then run `npm uninstall -g entraws`.
 
 ## License
 
