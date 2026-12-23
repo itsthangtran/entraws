@@ -155,6 +155,47 @@ test("always gives the Keychain at least a second to answer", async () => {
 	assert.ok(timeouts.every((timeout) => timeout && timeout >= 1000));
 });
 
+const firstReadMs = process.platform === "win32" ? 30_000 : 10_000;
+
+test("gives the first read longer on Windows only, and polls for 10 s", async () => {
+	const timeouts: (number | undefined)[] = [];
+	await credentials(profile, {
+		dir,
+		getSecret: async (_account, timeoutMs) => {
+			timeouts.push(timeoutMs);
+			return timeouts.length > 1 ? encodeKeys(keys(minutes(60))) : undefined;
+		},
+		startWorker: () => {},
+	});
+	assert.deepEqual(timeouts, [firstReadMs, 10_000]);
+});
+
+test("caps the first read by the time left", async () => {
+	let timeout = 0;
+	await credentials(profile, {
+		dir,
+		getSecret: async (_account, timeoutMs = 0) => {
+			timeout = timeoutMs;
+			return encodeKeys(keys(minutes(60)));
+		},
+		startWorker: noWorker,
+		deadlineMs: 5000,
+	});
+	assert.ok(timeout >= 1000 && timeout <= 5000);
+});
+
+test("a worker waits longer for its read on Windows only", async () => {
+	const timeouts: (number | undefined)[] = [];
+	const used = context(undefined, {
+		getSecret: async (_account, timeoutMs) => {
+			timeouts.push(timeoutMs);
+			return encodeKeys(keys(minutes(60)));
+		},
+	});
+	assert.equal(await renew(profile, used, "none"), 0);
+	assert.deepEqual(timeouts, [firstReadMs]);
+});
+
 test("cools down after the user closes the window", async () => {
 	for (const message of ["Sign-in was cancelled.", "Sign-in timed out."]) {
 		recordFailure(dir, "stage", message);
