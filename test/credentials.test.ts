@@ -175,6 +175,23 @@ test("cools down after the user closes the window", async () => {
 	}
 });
 
+test("falls back to keys that still work when the renewal fails", async () => {
+	const failNow = () => recordFailure(dir, "stage", "Sign-in was cancelled.");
+	const expiration = minutes(10);
+	stored = encodeKeys(keys(expiration));
+	assert.equal(JSON.parse(await get(failNow)).Expiration, expiration);
+	assert.equal(JSON.parse(await get(noWorker)).Expiration, expiration);
+	clearFailure(dir, "stage");
+	assert.equal(JSON.parse(await get(() => {}, 2200)).Expiration, expiration);
+
+	const other = { ...profile, roleArn: `${ROLE}-other` };
+	for (const unusable of [keys(minutes(-1)), keys(expiration, other)]) {
+		clearFailure(dir, "stage");
+		stored = encodeKeys(unusable);
+		await assert.rejects(get(failNow), /was cancelled/);
+	}
+});
+
 test("renews without a window", async () => {
 	recordFailure(dir, "stage", "old problem");
 	const id = readFailure(dir, "stage")?.id ?? "";
@@ -182,6 +199,15 @@ test("renews without a window", async () => {
 	assert.deepEqual(captures, [true]);
 	assert.equal(readFailure(dir, "stage"), undefined);
 	assert.ok(stored?.endsWith(fingerprint(profile)));
+});
+
+test("a closed login window stops the worker that waits for it", async () => {
+	const closed = context(() => {
+		throw new Cancelled("Sign-in was cancelled.");
+	});
+	await assert.rejects(signIn(profile, closed), Cancelled);
+	assert.equal(await renew(profile, context(), "none"), 1);
+	assert.deepEqual(captures, [false]);
 });
 
 test("opens a window when the saved session is refused", async () => {

@@ -16,7 +16,7 @@ You need Node.js 22.18 or later, Google Chrome or Microsoft Edge, and one of:
 - **Windows** (experimental)
 - **Linux with a desktop** (experimental): also `secret-tool`, in the package `libsecret-tools` on Debian and Ubuntu, and an unlocked keyring such as GNOME Keyring. Chromium works too, but not from Snap.
 
-Experimental means that the tests pass there, but nobody has confirmed a real sign-in yet. WSL and servers without a keyring are not supported.
+Experimental means that the tests pass there, but nobody has confirmed a real sign-in yet. [Help test it](https://github.com/itsthangtran/entraws/issues/3). WSL and servers without a keyring are not supported.
 
 ```sh
 npm install -g entraws
@@ -39,7 +39,7 @@ entraws setup --dry-run   # show the changes
 entraws setup             # make them
 ```
 
-`setup` adds a `credential_process` line to every profile that has both `azure_tenant_id` and `azure_app_id_uri`, except profiles that already use another `credential_process` or have unusual characters in their name. It keeps a backup of the config file, and removes old temporary keys of those profiles from `~/.aws/credentials`, because they would win over entraws. Long-lived keys are never removed. You can run it again at any time; run it again after you change your Node.js version.
+`setup` adds a `credential_process` line to every profile that has both `azure_tenant_id` and `azure_app_id_uri`, except profiles that already use another `credential_process` or have unusual characters in their name. It keeps a backup of the config file without any saved password, and removes old temporary keys of those profiles from `~/.aws/credentials`, because they would win over entraws. Long-lived keys are never removed. You can run it again at any time; run it again after you change your Node.js version.
 
 `azure_default_role_arn` is required when Entra ID offers you more than one role. If it is missing, entraws lists the roles you can choose from.
 
@@ -52,7 +52,7 @@ aws sts get-caller-identity --profile work
 ```
 
 - **First time:** a browser window opens. Sign in, and answer **Yes** to "Stay signed in?". Without that, a window opens each time the keys expire.
-- **After that:** when an AWS command finds the keys missing or close to expiry, entraws renews them with the saved browser session, without a window. A window opens only when Microsoft wants you to sign in again.
+- **After that:** when an AWS command finds the keys missing or close to expiry, entraws renews them with the saved browser session, without a window. A window opens only when Microsoft wants you to sign in again. If a renewal fails, your command still gets the old keys until they expire.
 - **The 50-second rule:** some AWS tools stop waiting after a minute, so entraws stops after 50 seconds. The window stays open for 5 minutes. Finish signing in, then run your command again.
 - **If you close the window, or leave it for 5 minutes,** entraws does not open another one for 10 minutes. To sign in sooner, run `entraws login --profile work`.
 
@@ -110,7 +110,7 @@ If you need GovCloud or China, use az2aws. If you prefer a single binary with no
 
 - The Keychain, the keyring and Windows encryption keep keys out of plain files. A program running as you can still read them.
 - `~/.entraws/chrome` holds a signed-in browser session. Anyone who can use your account on this computer can use it. On macOS and Linux, entraws creates it readable by you only.
-- entraws talks to the browser through a private pipe, not a network port. It asks the browser only for its list of pages and for requests to the AWS sign-in address, and a test checks that a typed password never reaches entraws.
+- entraws talks to the browser through a private pipe, not a network port. It asks the browser only for its list of pages and for requests to the AWS sign-in address (`signin.aws.amazon.com`, or `signin.aws.amazon.com.mcas.ms` when your company uses Microsoft Defender for Cloud Apps), and a test checks that a typed password never reaches entraws.
 - It accepts only a SAML response to the request it made itself.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).

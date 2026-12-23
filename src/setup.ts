@@ -29,6 +29,8 @@ const RUNNABLE_HOME = WINDOWS
 	? /^[A-Za-z0-9_:\\.~+@-]+$/
 	: /^[^\s'"$;&|<>()`*?\\]+$/;
 const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
+const TEMPORARY_KEY =
+	/^aws_(access_key_id|secret_access_key|session_token|security_token|expiration)$/;
 
 type ProfileState = "changed" | "unchanged" | "foreign" | "unsafe";
 
@@ -126,6 +128,11 @@ function joinSections(sections: Section[]): string {
 	return sections.flatMap((section) => section.lines).join("");
 }
 
+function keyOf(line: string): string | undefined {
+	const parsed = parseLine(line);
+	return parsed?.header === undefined ? parsed?.key : undefined;
+}
+
 function findValue(section: Section, key: string): string | undefined {
 	for (const line of section.lines) {
 		const parsed = parseLine(line);
@@ -212,9 +219,14 @@ function removeTemporaryKeys(text: string, migrated: Set<string>) {
 		const name = section.header;
 		if (!migrated.has(name)) continue;
 		if (findValue(section, "aws_session_token")) {
-			const rest = section.lines.slice(endOfKeys(section));
-			const comment = rest.findIndex((line) => line.trim() !== "");
-			section.lines = comment < 0 ? [] : rest.slice(comment);
+			const left = section.lines.filter(
+				(line) => !TEMPORARY_KEY.test(keyOf(line) ?? ""),
+			);
+			if (left.every((line) => keyOf(line) === undefined)) {
+				left.shift();
+				while (left[0]?.trim() === "") left.shift();
+			}
+			section.lines = left;
 			removed.add(name);
 		} else if (findValue(section, "aws_access_key_id")) {
 			kept.add(name);
@@ -232,10 +244,14 @@ function readOptional(path: string): string | undefined {
 	}
 }
 
+/** Leaves saved passwords out, so deleting one from the config deletes it for good. */
 function backUp(path: string, text: string): string {
 	const backup = `${path}.before-entraws`;
+	const safe = (text.match(/[^\n]*\n|[^\n]+$/g) ?? [])
+		.filter((line) => keyOf(line) !== "azure_default_password")
+		.join("");
 	try {
-		writeFileSync(backup, text, { flag: "wx", mode: 0o600 });
+		writeFileSync(backup, safe, { flag: "wx", mode: 0o600 });
 		return `Backup: ${backup}`;
 	} catch (error) {
 		if (!hasCode(error, "EEXIST")) throw error;

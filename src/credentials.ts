@@ -22,6 +22,7 @@ const MIN_SECURITY_MS = 1000;
 const SECURITY_MS = 10_000;
 const COOLDOWN_MS = 10 * 60_000;
 const MIN_REMAINING_MS = 15 * 60_000;
+const MIN_USABLE_MS = 60_000;
 const COOLDOWN_MESSAGES = ["Sign-in was cancelled.", "Sign-in timed out."];
 
 export const NO_FAILURE = "none";
@@ -70,6 +71,11 @@ export function isFresh(
 	return keys.fingerprint === fingerprint(profile) && remaining > needed;
 }
 
+function isUsable(keys: StoredKeys, profile: Profile): boolean {
+	const remaining = Date.parse(keys.expiration) - Date.now();
+	return keys.fingerprint === fingerprint(profile) && remaining > MIN_USABLE_MS;
+}
+
 export function encodeKeys(keys: StoredKeys): string {
 	return [
 		keys.accessKeyId,
@@ -101,14 +107,13 @@ function decodeKeys(value: string): StoredKeys | undefined {
 	};
 }
 
-async function readFreshKeys(
+async function readKeys(
 	profile: Profile,
 	read: typeof getSecret,
 	timeoutMs = SECURITY_MS,
 ): Promise<StoredKeys | undefined> {
 	const value = await read(profile.name, timeoutMs);
-	const keys = value === undefined ? undefined : decodeKeys(value);
-	return keys && isFresh(keys, profile, Date.now()) ? keys : undefined;
+	return value === undefined ? undefined : decodeKeys(value);
 }
 
 function capture(
@@ -147,9 +152,18 @@ export function signIn(
 	profile: Profile,
 	context: SignInContext,
 ): Promise<SignedIn> {
-	return withLock(context.dir, context.signal, async () =>
-		storeKeys(profile, context, await capture(profile, context, false)),
-	);
+	return withLock(context.dir, context.signal, async () => {
+		try {
+			const saml = await capture(profile, context, false);
+			return await storeKeys(profile, context, saml);
+		} catch (error) {
+			// Stops a waiting worker from opening a second window.
+			if (error instanceof Cancelled || error instanceof Timeout) {
+				recordFailure(context.dir, profile.name, error.message);
+			}
+			throw error;
+		}
+	});
 }
 
 async function captureQuietlyFirst(
@@ -177,7 +191,8 @@ export async function renew(
 	const { dir, signal } = context;
 	try {
 		return await withLock(dir, signal, async () => {
-			if (await readFreshKeys(profile, context.getSecret)) return 0;
+			const keys = await readKeys(profile, context.getSecret);
+			if (keys && isFresh(keys, profile, Date.now())) return 0;
 			const failure = readFailure(dir, profile.name);
 			if (failure && failure.id !== afterFailureId) return 1;
 			const saml = await captureQuietlyFirst(profile, context);
@@ -210,18 +225,33 @@ export async function credentials(
 	profile: Profile,
 	context: CredentialsContext,
 ): Promise<string> {
-	const { dir, deadlineMs = DEADLINE_MS } = context;
-	const deadline = Date.now() + deadlineMs;
+	const deadline = Date.now() + (context.deadlineMs ?? DEADLINE_MS);
 	const read = () =>
-		readFreshKeys(
+		readKeys(
 			profile,
 			context.getSecret,
 			Math.max(MIN_SECURITY_MS, Math.min(SECURITY_MS, deadline - Date.now())),
 		);
 
 	const stored = await read();
-	if (stored) return toProcessJson(stored);
+	if (stored && isFresh(stored, profile, Date.now())) {
+		return toProcessJson(stored);
+	}
+	try {
+		return toProcessJson(await renewedKeys(profile, context, deadline, read));
+	} catch (error) {
+		if (stored && isUsable(stored, profile)) return toProcessJson(stored);
+		throw error;
+	}
+}
 
+async function renewedKeys(
+	profile: Profile,
+	context: CredentialsContext,
+	deadline: number,
+	read: () => Promise<StoredKeys | undefined>,
+): Promise<StoredKeys> {
+	const { dir } = context;
 	const before = readFailure(dir, profile.name);
 	if (before && COOLDOWN_MESSAGES.includes(before.message)) {
 		const age = Date.now() - before.at;
@@ -236,7 +266,7 @@ export async function credentials(
 	while (deadline - Date.now() > POLL_MS + MIN_SECURITY_MS) {
 		await sleep(POLL_MS);
 		const keys = await read();
-		if (keys) return toProcessJson(keys);
+		if (keys && isFresh(keys, profile, Date.now())) return keys;
 		const failure = readFailure(dir, profile.name);
 		if (failure && failure.id !== before?.id) {
 			throw new UserError(failure.message);

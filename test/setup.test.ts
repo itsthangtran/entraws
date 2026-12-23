@@ -150,6 +150,27 @@ test("keeps CRLF and a missing final newline", () => {
 	);
 });
 
+test("removes only the temporary keys from a section with other settings", () => {
+	const t = prepare(
+		`[profile a]\n${AZURE}`,
+		`[a]\n# old: aws_access_key_id=AKIAFAKE\nregion=eu-west-1\n${TEMPORARY}aws_expiration=2026-01-01T00:00:00.000Z\n`,
+	);
+	setup(t.options);
+	assert.equal(
+		t.credentials(),
+		"[a]\n# old: aws_access_key_id=AKIAFAKE\nregion=eu-west-1\n",
+	);
+});
+
+test("leaves a saved password out of the backup", () => {
+	const t = prepare(`[profile a]\n${AZURE}azure_default_password=hunter2\n`);
+	assert.match(setup(t.options).join("\n"), /azure_default_password/);
+	assert.equal(
+		readFileSync(`${t.options.configFile}.before-entraws`, "utf8"),
+		`[profile a]\n${AZURE}`,
+	);
+});
+
 test("skips unsafe names and warns about a saved password", () => {
 	const text = `[profile x;id]\n${AZURE}azure_default_password=hunter2\n`;
 	const t = prepare(text);
