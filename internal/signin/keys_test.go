@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/itsthangtran/entraws/internal/awsconfig"
+	"github.com/itsthangtran/entraws/internal/sts"
 )
 
 const roleARN = "arn:aws:iam::123456789012:role/dev"
@@ -25,7 +26,7 @@ func expiresIn(d time.Duration) string {
 }
 
 func testKeys(expiration string, profile awsconfig.Profile) Keys {
-	return Keys{"ASIAEXAMPLE", "secret", "token", expiration, Fingerprint(profile)}
+	return Keys{sts.Credentials{AccessKeyID: "ASIAEXAMPLE", SecretAccessKey: "secret", SessionToken: "token", Expiration: expiration}, Fingerprint(profile)}
 }
 
 // The values come from entraws 1.1.0. Another value would discard every stored key.
@@ -44,7 +45,7 @@ func TestFingerprintMatchesEarlierVersions(t *testing.T) {
 func TestKeysKeepTheStoredFormat(t *testing.T) {
 	const stored = "ASIAEXAMPLE|a+b/c=|tok|2026-01-02T03:04:05.000Z|e69b9bbd746b7b4d"
 	keys, ok := decodeKeys(stored)
-	want := Keys{"ASIAEXAMPLE", "a+b/c=", "tok", "2026-01-02T03:04:05.000Z", "e69b9bbd746b7b4d"}
+	want := Keys{sts.Credentials{AccessKeyID: "ASIAEXAMPLE", SecretAccessKey: "a+b/c=", SessionToken: "tok", Expiration: "2026-01-02T03:04:05.000Z"}, "e69b9bbd746b7b4d"}
 	if !ok || keys != want {
 		t.Fatalf("got %+v", keys)
 	}
@@ -59,7 +60,7 @@ func TestKeysKeepTheStoredFormat(t *testing.T) {
 }
 
 func TestKeysPrintInTheOrderOfEarlierVersions(t *testing.T) {
-	got, err := Keys{"id", "a<b>&c", "tok", "2026-01-02T03:04:05.000Z", "x"}.processJSON()
+	got, err := Keys{sts.Credentials{AccessKeyID: "id", SecretAccessKey: "a<b>&c", SessionToken: "tok", Expiration: "2026-01-02T03:04:05.000Z"}, "x"}.processJSON()
 	want := `{"Version":1,"AccessKeyId":"id","SecretAccessKey":"a<b>&c","SessionToken":"tok","Expiration":"2026-01-02T03:04:05.000Z"}`
 	if err != nil || got != want {
 		t.Fatalf("got %s, %v", got, err)
@@ -86,7 +87,7 @@ func TestJudgesFreshnessByTimeLeftAndFingerprint(t *testing.T) {
 			t.Errorf("%d minutes: got %t", c.minutes, got)
 		}
 	}
-	if (Keys{Expiration: "soon", Fingerprint: Fingerprint(profile)}).isFresh(profile, time.Now()) {
+	if testKeys("soon", profile).isFresh(profile, time.Now()) {
 		t.Error("keys without a valid expiration are fresh")
 	}
 }
