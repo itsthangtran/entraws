@@ -1,17 +1,14 @@
 import { execSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import {
-	chmodSync,
 	mkdirSync,
 	readFileSync,
 	realpathSync,
-	renameSync,
-	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { isSafeProfileName, parseLine, UserError } from "./config.ts";
+import { hasCode, writeAtomically } from "./files.ts";
 
 export interface SetupOptions {
 	home: string;
@@ -28,26 +25,12 @@ interface Section {
 }
 
 const WINDOWS = process.platform === "win32";
-const RUNNABLE_HOME = WINDOWS ? /^[A-Za-z0-9_:\\.~+@-]+$/ : /^[^\s'"]+$/;
+const RUNNABLE_HOME = WINDOWS
+	? /^[A-Za-z0-9_:\\.~+@-]+$/
+	: /^[^\s'"$;&|<>()`*?\\]+$/;
 const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
 
 type ProfileState = "changed" | "unchanged" | "foreign" | "unsafe";
-
-function hasCode(error: unknown, code: string): boolean {
-	return (error as NodeJS.ErrnoException).code === code;
-}
-
-function writeAtomically(path: string, text: string, mode: number): void {
-	const temporary = `${path}.${randomUUID()}`;
-	try {
-		writeFileSync(temporary, text, { flag: "wx", mode });
-		chmodSync(temporary, mode);
-		renameSync(temporary, path);
-	} catch (error) {
-		rmSync(temporary, { force: true });
-		throw error;
-	}
-}
 
 function shellQuote(value: string): string {
 	return `'${value.replaceAll("'", "'\\''")}'`;

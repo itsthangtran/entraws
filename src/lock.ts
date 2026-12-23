@@ -1,14 +1,9 @@
 import { randomUUID } from "node:crypto";
-import {
-	mkdirSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { UserError } from "./config.ts";
+import { hasCode, writeAtomically } from "./files.ts";
 
 const RETRY_MS = 250;
 const WAIT_MS = 400_000;
@@ -70,7 +65,7 @@ export function readFailure(dir: string, profile: string): Failure | undefined {
 	try {
 		return JSON.parse(readFileSync(failurePath(dir, profile), "utf8"));
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		if (hasCode(error, "ENOENT")) return undefined;
 		throw error;
 	}
 }
@@ -81,11 +76,8 @@ export function recordFailure(
 	message: string,
 ): void {
 	const failure: Failure = { id: randomUUID(), at: Date.now(), message };
-	const path = failurePath(dir, profile);
-	const temporary = `${path}.${failure.id}`;
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
-	writeFileSync(temporary, JSON.stringify(failure), { mode: 0o600 });
-	renameSync(temporary, path);
+	writeAtomically(failurePath(dir, profile), JSON.stringify(failure), 0o600);
 }
 
 export function clearFailure(dir: string, profile: string): void {
