@@ -1,6 +1,6 @@
 {
 	"name": "entraws",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"description": "Sign in to AWS through Microsoft Entra ID in your own browser",
 	"license": "MIT",
 	"type": "module",
