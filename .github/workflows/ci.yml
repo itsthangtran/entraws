@@ -42,3 +42,13 @@ jobs:
       - run: npm pack --dry-run
       - name: No runtime dependencies
         run: test -z "$(npm ls --omit=dev --parseable | tail -n +2)"
+
+  # The one check that main requires, so the matrix can change without editing the ruleset.
+  ci-ok:
+    if: always()
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: test "${{ needs.test.result }}" = success
