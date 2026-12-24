@@ -3,9 +3,11 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/json/v2"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/itsthangtran/entraws/internal/awsconfig"
 	"github.com/itsthangtran/entraws/internal/filelock"
+	"github.com/itsthangtran/entraws/internal/secret"
 	"github.com/itsthangtran/entraws/internal/signin"
 	"github.com/itsthangtran/entraws/internal/sts"
 )
@@ -95,6 +98,86 @@ func childOf(pid int) string {
 	return strings.TrimSpace(string(out))
 }
 
+func (r *rehearsal) removeKeys(name string) {
+	switch runtime.GOOS {
+	case "darwin":
+		_ = exec.Command("/usr/bin/security", "delete-generic-password", "-s", "entraws", "-a", name).Run()
+	case "linux":
+		_ = exec.Command("secret-tool", "clear", "service", "entraws", "account", name).Run()
+	case "windows":
+		_ = os.Remove(filepath.Join(r.home, ".entraws", name+".dpapi"))
+	}
+}
+
+// script returns the arguments of node that run code with a file of 1.1.0 as "old".
+func (r *rehearsal) script(file, code string) []string {
+	r.t.Helper()
+	url := "file:///" + strings.TrimPrefix(filepath.ToSlash(filepath.Join(r.modules, "entraws", "out", file)), "/")
+	return []string{"--input-type=module", "-e", `import * as old from ` + quote(r.t, url) + `; ` + code}
+}
+
+// A user who goes back to 1.1.0 keeps the keys.
+func (r *rehearsal) expectOldVersionReadsNewKeys(keys string) {
+	r.t.Helper()
+	name := "rehearsal-" + rand.Text()
+	r.t.Cleanup(func() { r.removeKeys(name) })
+	if err := secret.New(filepath.Join(r.home, ".entraws")).Set(context.Background(), name, keys); err != nil {
+		r.t.Fatal(err)
+	}
+	if got := r.output("node", r.script("store.js", `console.log(await old.getSecret(`+quote(r.t, name)+`));`)...); got != keys {
+		r.t.Fatalf("1.1.0 read %s", got)
+	}
+}
+
+// Both versions can be installed side by side, and they share one browser profile.
+func (r *rehearsal) expectOneLockForBothVersions() {
+	r.t.Helper()
+	dir := filepath.Join(r.home, ".entraws")
+	err := filelock.With(context.Background(), dir, func() error {
+		got := r.output("node", r.script("lock.js", `await old.withLock(`+quote(r.t, dir)+`, AbortSignal.timeout(1000), async () => {})
+			.then(() => console.log("entered"), (error) => console.log(error.name));`)...)
+		if got != "TimeoutError" {
+			r.t.Fatalf("1.1.0 did not wait for the new version: %s", got)
+		}
+		return nil
+	})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+
+	holder := exec.Command("node", r.script("lock.js", `await old.withLock(`+quote(r.t, dir)+`, new AbortController().signal, async () => {
+		console.log("held");
+		for await (const _ of process.stdin);
+	});`)...)
+	holder.Env = r.variables
+	stdin, err := holder.StdinPipe()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	stdout, err := holder.StdoutPipe()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if err := holder.Start(); err != nil {
+		r.t.Fatal(err)
+	}
+	line, _ := bufio.NewReader(stdout).ReadString('\n')
+	if strings.TrimSpace(line) != "held" {
+		_ = holder.Process.Kill()
+		r.t.Fatalf("1.1.0 did not take the lock: %q", line)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	waited := filelock.With(ctx, dir, func() error { return nil })
+	_ = stdin.Close()
+	if err := holder.Wait(); err != nil {
+		r.t.Fatal(err)
+	}
+	if !errors.Is(waited, context.DeadlineExceeded) {
+		r.t.Fatalf("the new version did not wait for 1.1.0: %v", waited)
+	}
+}
+
 func quote(t *testing.T, value string) string {
 	t.Helper()
 	text, err := json.Marshal(value)
@@ -132,24 +215,15 @@ func TestUpgradeFrom110(t *testing.T) {
 
 	r.install("entraws@1.1.0")
 	r.output(r.command(), "setup")
-	t.Cleanup(func() {
-		switch runtime.GOOS {
-		case "darwin":
-			_ = exec.Command("/usr/bin/security", "delete-generic-password", "-s", "entraws", "-a", name).Run()
-		case "linux":
-			_ = exec.Command("secret-tool", "clear", "service", "entraws", "account", name).Run()
-		case "windows":
-			_ = os.Remove(filepath.Join(home, ".entraws", name+".dpapi"))
-		}
-	})
+	t.Cleanup(func() { r.removeKeys(name) })
 	expiration := time.Now().Add(2 * time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")
 	keys := signin.EncodeKeys(signin.Keys{
 		Credentials: sts.Credentials{AccessKeyID: "ASIAFAKE", SecretAccessKey: "fake/secret+", SessionToken: "faketoken==", Expiration: expiration},
 		Fingerprint: signin.Fingerprint(profile),
 	})
-	store := "file:///" + strings.TrimPrefix(filepath.ToSlash(filepath.Join(r.modules, "entraws", "out", "store.js")), "/")
-	r.output("node", "--input-type=module", "-e",
-		`import { setSecret } from `+quote(t, store)+`; await setSecret(`+quote(t, name)+`, `+quote(t, keys)+`);`)
+	r.output("node", r.script("store.js", `await old.setSecret(`+quote(t, name)+`, `+quote(t, keys)+`);`)...)
+	r.expectOldVersionReadsNewKeys(keys)
+	r.expectOneLockForBothVersions()
 	want := `{"Version":1,"AccessKeyId":"ASIAFAKE","SecretAccessKey":"fake/secret+","SessionToken":"faketoken==","Expiration":"` + expiration + `"}`
 
 	r.install(tarball)

@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/itsthangtran/entraws/internal/atomicfile"
-	"github.com/itsthangtran/entraws/internal/awsconfig"
 	"github.com/itsthangtran/entraws/internal/usererr"
 )
 
@@ -43,7 +42,7 @@ func backUp(path, text string) (string, error) {
 	backup := path + ".before-entraws"
 	var safe strings.Builder
 	for line := range strings.Lines(text) {
-		if key, _ := awsconfig.KeyOf(line); key != "azure_default_password" {
+		if !holdsPassword(line) {
 			safe.WriteString(line)
 		}
 	}
