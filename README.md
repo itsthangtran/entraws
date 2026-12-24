@@ -20,9 +20,9 @@ Experimental means that the tests pass there, but nobody has confirmed a real si
 
 Install it in one of these ways:
 
-- **Homebrew:** `brew install itsthangtran/tap/entraws`
+- **Homebrew**, from version 1.2.0: `brew install itsthangtran/tap/entraws`
 - **npm:** `npm install -g entraws`, with Node.js 22 or later
-- **A program from [GitHub Releases](https://github.com/itsthangtran/entraws/releases)**, for example on a Mac with Apple Silicon:
+- **A program from [GitHub Releases](https://github.com/itsthangtran/entraws/releases)**, from version 1.2.0, for example on a Mac with Apple Silicon:
 
 ```sh
 version=1.2.0

@@ -83,11 +83,17 @@ func setCredentialProcess(section *awsconfig.Section, value string) profileState
 	return changed
 }
 
+// holdsPassword also finds an indented line, which some tools read as a key.
+func holdsPassword(line string) bool {
+	key, _ := awsconfig.KeyOf(awsconfig.Trim(line))
+	return key == "azure_default_password"
+}
+
 func migrateConfig(text, launcher string) migration {
 	sections := awsconfig.SplitSections(text)
 	var result migration
 	for _, section := range sections {
-		result.hasPassword = result.hasPassword || has(section, "azure_default_password")
+		result.hasPassword = result.hasPassword || slices.ContainsFunc(section.Lines, holdsPassword)
 		name := profileName(section.Header)
 		if name == "" || !has(section, "azure_tenant_id") || !has(section, "azure_app_id_uri") {
 			continue

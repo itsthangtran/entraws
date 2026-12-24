@@ -177,9 +177,11 @@ func TestRemovesOnlyTheTemporaryKeysFromASectionWithOtherSettings(t *testing.T) 
 }
 
 func TestLeavesASavedPasswordOutOfTheBackup(t *testing.T) {
-	f := prepare(t, "[profile a]\n"+azure+"azure_default_password=hunter2\n", "")
-	expectMatch(t, f.run(), `azure_default_password`, true)
-	expect(t, readText(t, f.ConfigFile+".before-entraws"), "[profile a]\n"+azure)
+	for _, line := range []string{"azure_default_password=hunter2\n", "  azure_default_password = hunter2\r\n"} {
+		f := prepare(t, "[profile a]\n"+azure+line, "")
+		expectMatch(t, f.run(), `azure_default_password`, true)
+		expect(t, readText(t, f.ConfigFile+".before-entraws"), "[profile a]\n"+azure)
+	}
 }
 
 func TestSkipsUnsafeNamesAndWarnsAboutASavedPassword(t *testing.T) {
