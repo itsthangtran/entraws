@@ -1,7 +1,10 @@
 name: GitHub Release
 
 # npm trusts only release.yml, so nothing here can publish to npm.
+# Started by hand, it drafts a rehearsal release. Delete that draft afterwards.
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions: {}
@@ -20,6 +23,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Tag matches the package version
+        if: github.event_name == 'push'
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version npm/package.json)"
       - run: go vet ./...
       - run: go test ./...
       - name: Build
