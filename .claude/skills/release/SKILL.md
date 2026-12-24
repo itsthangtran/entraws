@@ -49,7 +49,7 @@ Show the version, the commit on `main`, the check results and the notes. Say tha
    (cd "$check/package/bin" && grep / ../../SHA256SUMS | shasum -a 256 -c -)
    ```
 
-3. Ask the maintainer to run `npm stage list entraws`, then `npm stage approve <stage-id>`. Never ask for the 2FA code. Stop here until they say it is done.
+3. The `publish` job of the Release run prints the stage id: `gh run view "$run" --log | grep 'staged with id'`. Ask the maintainer to run `npx -y npm@latest login`, `npx -y npm@latest stage view <stage-id>` and, if the version and the `shasum` of `entraws-X.Y.Z.tgz` match, `npx -y npm@latest stage approve <stage-id>`. Older npm versions have no `stage` command. Never ask for the 2FA code. Stop here until they say it is done.
 4. Check that `npm view entraws version` prints X.Y.Z, and that `npm view entraws@X.Y.Z dist.shasum` equals `shasum /tmp/entraws-release-X.Y.Z/entraws-X.Y.Z.tgz`.
 5. Publish the draft with the approved notes: `gh release edit vX.Y.Z --draft=false --latest --notes-file <file>`.
 6. Check the source archive for Homebrew. `diff` must print nothing:
