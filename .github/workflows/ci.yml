@@ -14,39 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-        node: [22, 24, 26]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ matrix.node }}
-      - run: npm ci
-      - run: npm run check
-      - run: npm run build
-      - if: runner.os == 'Windows'
-        run: npm test
-      - name: npm test with an unlocked keyring
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libsecret-tools gnome-keyring dbus-x11
-          dbus-run-session -- bash -c 'printf test | gnome-keyring-daemon --unlock --components=secrets && npm test'
-      - run: npm pack --dry-run
-      - name: No runtime dependencies
-        run: test -z "$(npm ls --omit=dev --parseable | tail -n +2)"
-
   go:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -64,20 +31,17 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
       - run: go vet ./...
       - run: go build ./...
       # The race detector needs a C compiler.
       - if: runner.os == 'Windows'
-        run: go test ./... && go test -tags parity ./internal/parity
+        run: go test ./...
       - name: go test with an unlocked keyring
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libsecret-tools gnome-keyring dbus-x11
-          dbus-run-session -- bash -c 'printf test | gnome-keyring-daemon --unlock --components=secrets && go test -race ./... && go test -tags parity ./internal/parity'
+          dbus-run-session -- bash -c 'printf test | gnome-keyring-daemon --unlock --components=secrets && go test -race ./...'
 
   go-lint:
     runs-on: ubuntu-latest
@@ -185,10 +149,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: npm ci && npm run build && npm test
+          package-manager-cache: false
       - run: go vet ./...
       - run: go test -race ./...
-      - run: go test -tags parity ./internal/parity
       - run: scripts/build.sh 0.0.0-ci && scripts/npm-pack.sh 0.0.0-ci
       - name: Upgrade from the published 1.1.0
         run: ENTRAWS_TARBALL=$PWD/entraws-0.0.0-ci.tgz go test -tags rehearsal ./internal/cli -run TestUpgrade -v
@@ -196,9 +159,9 @@ jobs:
   # The one check that main requires, so the matrix can change without editing the ruleset.
   ci-ok:
     if: always()
-    needs: [test, go, go-lint, package, macos]
+    needs: [go, go-lint, package, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - run: test "${{ needs.test.result }} ${{ needs.go.result }} ${{ needs.go-lint.result }} ${{ needs.package.result }} ${{ needs.macos.result }}" = "success success success success success"
+      - run: test "${{ needs.go.result }} ${{ needs.go-lint.result }} ${{ needs.package.result }} ${{ needs.macos.result }}" = "success success success success"

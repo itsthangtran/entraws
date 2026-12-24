@@ -3,24 +3,38 @@
 Sign in to AWS through Microsoft Entra ID (Azure AD) in your own browser, and let the AWS CLI and SDKs renew the keys by themselves.
 
 - **It never sees your password or MFA code.** You type them into the real Microsoft page, in the Chrome or Edge you already have. entraws only receives the SAML response that Microsoft sends to AWS, and exchanges it for temporary keys.
-- **It has no dependencies.** The npm package contains only its own code, so there is no other package to trust.
+- **It has no third-party code.** It is one program, built only from Go's standard library and, on Windows, the Go team's `golang.org/x/sys`.
 - **It keeps the AWS keys out of plain files.** They go into the macOS Keychain, the Linux keyring, or a file that Windows encrypts for your account, instead of `~/.aws/credentials`.
 
 It reads the same `azure_*` settings as [aws-azure-login](https://github.com/aws-azure-login/aws-azure-login), so switching takes one command.
 
 ## Install
 
-You need Node.js 22.18 or later, Google Chrome or Microsoft Edge, and one of:
+You need Google Chrome or Microsoft Edge, and one of:
 
-- **macOS**
+- **macOS** 13 or later
 - **Windows** (experimental)
 - **Linux with a desktop** (experimental): also `secret-tool`, in the package `libsecret-tools` on Debian and Ubuntu, and an unlocked keyring such as GNOME Keyring. Chromium works too, but not from Snap.
 
 Experimental means that the tests pass there, but nobody has confirmed a real sign-in yet. [Help test it](https://github.com/itsthangtran/entraws/issues/3). WSL and servers without a keyring are not supported.
 
+Install it in one of these ways:
+
+- **Homebrew:** `brew install itsthangtran/tap/entraws`
+- **npm:** `npm install -g entraws`, with Node.js 22 or later
+- **A program from [GitHub Releases](https://github.com/itsthangtran/entraws/releases)**, for example on a Mac with Apple Silicon:
+
 ```sh
-npm install -g entraws
+version=1.2.0
+file=entraws-$version-darwin-arm64.tar.gz
+gh release download "v$version" --repo itsthangtran/entraws --pattern "$file"
+gh attestation verify "$file" --repo itsthangtran/entraws --source-ref "refs/tags/v$version"
+tar -xzf "$file" entraws
 ```
+
+The second `gh` command checks that this repository built the file for that release. Then move `entraws` to a folder in your `PATH`.
+
+**Upgrading from 1.1.0:** it works at once, with your stored keys. Run `entraws setup` once more, and AWS commands no longer need Node.js.
 
 Each profile in `~/.aws/config` needs your Entra tenant and the App ID URI of the AWS application:
 
@@ -39,7 +53,7 @@ entraws setup --dry-run   # show the changes
 entraws setup             # make them
 ```
 
-`setup` adds a `credential_process` line to every profile that has both `azure_tenant_id` and `azure_app_id_uri`, except profiles that already use another `credential_process` or have unusual characters in their name. It keeps a backup of the config file without any saved password, and removes old temporary keys of those profiles from `~/.aws/credentials`, because they would win over entraws. Long-lived keys are never removed. You can run it again at any time; run it again after you change your Node.js version.
+`setup` adds a `credential_process` line to every profile that has both `azure_tenant_id` and `azure_app_id_uri`, except profiles that already use another `credential_process` or have unusual characters in their name. It keeps a backup of the config file without any saved password, and removes old temporary keys of those profiles from `~/.aws/credentials`, because they would win over entraws. Long-lived keys are never removed. You can run it again at any time. Run it again when entraws moves to another folder, for example after you switch from npm to Homebrew or, with npm, change your Node.js version.
 
 `azure_default_role_arn` is required when Entra ID offers you more than one role. If it is missing, entraws lists the roles you can choose from.
 
@@ -66,7 +80,7 @@ To use another Chromium browser, set `ENTRAWS_BROWSER` to the full path of its p
 
 ### Company networks
 
-To reach AWS through a proxy, set `HTTPS_PROXY` to its full address, such as `http://proxy.example.com:8080`, and `NO_PROXY` for hosts that skip it. Percent-encode special characters in the proxy user name and password, for example `%23` for `#`. Both variables need Node.js 22.21 or later in version 22, or 24.5 or later. Older versions ignore them, and so does every version when the address has no `http://` or `https://`. entraws trusts the certificate authorities (CAs) that your system trusts, so a company CA works; set `NODE_USE_SYSTEM_CA=0` to turn that off. The browser uses its own proxy settings.
+To reach AWS through a proxy, set `HTTPS_PROXY` to its full address, such as `http://proxy.example.com:8080`, and `NO_PROXY` for hosts that skip it. Percent-encode special characters in the proxy user name and password, for example `%23` for `#`. entraws trusts the certificate authorities (CAs) that your system trusts, so a company CA works. To trust one more CA, set `NODE_EXTRA_CA_CERTS` to the path of its PEM file. The browser uses its own proxy settings.
 
 ### AWS over SSH on a Mac
 
@@ -104,15 +118,15 @@ Facts about the other tools come from their READMEs and npm pages on 2026-12-23:
 | Works as `credential_process`                        | Yes                                     | Not documented                              | Yes                                                             | Yes                           |
 | Opens a sign-in window when an AWS command needs one | Yes                                     | No                                          | Not by default, it asks you to run a command                    | Only with `headless = false`  |
 | Browser                                              | Your Chrome or Edge                     | Its own Chromium                            | Your Chrome, Edge or Chromium                                   | Your Chrome, Chromium or Edge |
-| Direct runtime dependencies                          | 0                                       | 13 npm packages                             | 8 npm packages, with Puppeteer bundled                          | One Rust binary               |
+| Direct runtime dependencies                          | One Go binary                           | 13 npm packages                             | 8 npm packages, with Puppeteer bundled                          | One Rust binary               |
 | Platforms                                            | macOS; Windows and Linux (experimental) | Windows, macOS, Linux, Docker, Snap         | Windows, macOS, Linux, Docker                                   | macOS on Apple Silicon, Linux |
 | GovCloud and China                                   | No                                      | Yes                                         | Yes                                                             | No                            |
 
-If you need GovCloud or China, use az2aws. If you prefer a single binary with no Node.js, look at awzars.
+If you need GovCloud or China, use az2aws.
 
 ## Security
 
-- The Keychain, the keyring and Windows encryption keep keys out of plain files. A program running as you can still read them.
+- The Keychain, the keyring and Windows encryption (DPAPI) keep keys out of plain files. A program running as you can still read them.
 - `~/.entraws/chrome` holds a signed-in browser session. Anyone who can use your account on this computer can use it. On macOS and Linux, entraws creates it readable by you only.
 - entraws talks to the browser through a private pipe, not a network port. It asks the browser only for its list of pages and for requests to the AWS sign-in address (`signin.aws.amazon.com`, or `signin.aws.amazon.com.mcas.ms` when your company uses Microsoft Defender for Cloud Apps), and a test checks that a typed password never reaches entraws.
 - It accepts only a SAML response to the request it made itself.
@@ -127,7 +141,6 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - Windows and Linux are experimental. WSL and servers without a keyring are not supported.
 - Commercial AWS regions only, not GovCloud or China.
 - Microsoft Entra ID only.
-- Proxies need Node.js 22.21 or later in version 22, or 24.5 or later. If the proxy address starts with `https://` and uses a company CA, also set `NODE_USE_SYSTEM_CA=1`.
 
 ## Uninstall
 
@@ -141,7 +154,7 @@ while security delete-generic-password -s entraws >/dev/null 2>&1; do :; done
 secret-tool clear service entraws
 ```
 
-3. Delete the `.entraws` folder in your home folder, then run `npm uninstall -g entraws`.
+3. Delete the `.entraws` folder in your home folder, then run `brew uninstall entraws` or `npm uninstall -g entraws`, or delete the program you downloaded.
 
 ## License
 
